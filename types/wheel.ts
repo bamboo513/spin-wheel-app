@@ -2,6 +2,7 @@ export interface WheelItem {
     id: string;
     text: string;
     color?: string;
+    enabled?: boolean;
 }
 
 export interface WheelCollection {
