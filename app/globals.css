@@ -271,6 +271,12 @@
   padding: 22px;
 }
 
+.collection-icon-picker { min-width: 0; margin-top: 20px; }
+.kanta-app .category-type-trigger { width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; gap: 10px; border: 1px solid #d5e3f5; border-radius: 12px; background: #fff; color: #274b75; font-size: 16px; cursor: pointer; }
+.category-type-icon { color: #80b7e8; flex-shrink: 0; }
+.category-type-popup { background: #fcfdff; color: #274b75; --accent: #e8f1ff; --accent-foreground: #274b75; }
+.category-type-popup [data-slot="select-item"] { min-height: 40px; padding-inline: 12px 32px; font-size: 16px; cursor: pointer; }
+
 .create-form {
   margin-top: 18px;
 }
@@ -504,30 +510,9 @@
   height: 44px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
-  background: #e2f0ff;
-  color: #0071c7;
+  color: #80b7e8;
 }
 
-.card-tone-0 .folder-icon {
-  background: #ffe8eb;
-  color: #e66572;
-}
-
-.card-tone-2 .folder-icon {
-  background: #ddedff;
-  color: #006cbd;
-}
-
-.card-tone-3 .folder-icon {
-  background: #fff0c0;
-  color: #b88513;
-}
-
-.card-tone-4 .folder-icon {
-  background: #d4f4ee;
-  color: #248877;
-}
 
 .count-badge {
   display: inline-flex;

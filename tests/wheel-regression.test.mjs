@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import path from 'node:path';
 import ts from 'typescript';
 import { wheelLogic } from './load-wheel.mjs';
 
@@ -45,23 +46,10 @@ function mount({ storage = new Map(), storageError = false, writeError = false, 
         },
         useSyncExternalStore: () => 'light',
     };
-    const jsx = (type, props) => ({ type, props });
-    const output = ts.transpileModule(fs.readFileSync('components/WheelApp.tsx', 'utf8'), {
-        compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
-    }).outputText;
-    const exports = {};
+    const jsx = (type, props) => typeof type === 'function' ? type(props) : ({ type, props });
     const primitives = new Proxy({}, { get: (_, key) => key });
-    vm.runInNewContext(output, {
-        exports,
-        require(id) {
-            if (id === 'react') return react;
-            if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx };
-            if (id === 'canvas-confetti') return { default: () => {} };
-            if (id.endsWith('/WinnerDialog')) return { default: 'WinnerDialog' };
-            if (id.endsWith('/utils')) return { cn: () => '' };
-            if (id === '@/lib/wheel') return wheelLogic;
-            return primitives;
-        },
+    const modules = new Map();
+    const environment = {
         performance: { now: () => 0 },
         crypto: { randomUUID: () => `test-${++frameId}` },
         localStorage: {
@@ -72,7 +60,37 @@ function mount({ storage = new Map(), storageError = false, writeError = false, 
         Math: Object.assign(Object.create(Math), { random: () => 0.123 }),
         requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
         cancelAnimationFrame(id) { frames.delete(id); },
-    });
+    };
+    // Render the real extracted view components; only UI-library primitives are inert.
+    function loadComponent(file) {
+        if (modules.has(file)) return modules.get(file);
+        const exports = {};
+        modules.set(file, exports);
+        const output = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+            compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+        }).outputText;
+        vm.runInNewContext(output, {
+            ...environment,
+            exports,
+            require(id) {
+                if (id === 'react') return react;
+                if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+                if (id === 'canvas-confetti') return { default: () => {} };
+                if (id.endsWith('/WinnerDialog')) return { default: 'WinnerDialog' };
+                if (id.endsWith('/utils')) return { cn: () => '' };
+                if (id === '@/lib/wheel') return wheelLogic;
+                if (id.startsWith('@/components/wheel/') || id === '@/lib/wheel-data' || id === '@/lib/draw-wheel' || id.startsWith('./')) {
+                    const base = id.startsWith('@/') ? id.slice(2) : path.join(path.dirname(file), id);
+                    const resolved = ['.tsx', '.ts'].map(ext => base + ext).find(candidate => fs.existsSync(candidate));
+                    assert.ok(resolved, `Real module exists: ${id}`);
+                    return loadComponent(resolved);
+                }
+                return primitives;
+            },
+        }, { filename: file });
+        return exports;
+    }
+    const exports = loadComponent('components/WheelApp.tsx');
     let tree;
     function render() {
         for (let attempts = 0; attempts < 20; attempts++) {
@@ -139,6 +157,56 @@ test('new collection immediately gets its own two initial choices', () => {
     assert.doesNotMatch(app.text(), /ส้มตำปูปลาร้า/);
     app.wheel();
     assert.equal(app.spinButton().disabled, false);
+});
+
+test('new category saves the selected icon and cancel resets its selection', () => {
+    const storage = new Map();
+    const app = mount({ storage });
+    const dropdown = () => app.find(n => n.type === 'Select' && n.props.name === 'create-icon');
+    const pick = (value) => dropdown().onValueChange(value);
+    app.create();
+    pick('movies');
+    app.render();
+    app.button('ยกเลิก').onClick();
+    app.render();
+    app.create();
+    assert.equal(dropdown().value, 'general');
+    pick('movies');
+    app.render();
+    app.find(n => n.type === 'Input' && n.props.id === 'collection-name').onChange({ target: { value: 'หนังคืนนี้' } });
+    app.render();
+    app.find(n => n.type === 'form' && n.props.id === 'create-collection').onSubmit({ preventDefault() {} });
+    app.render();
+    assert.equal(JSON.parse(storage.get('wheel-collections-v1')).at(-1).icon, 'movies');
+    app.home();
+    assert.equal(app.find(n => n.props?.['aria-label'] === 'ไอคอนหนัง').role, 'img');
+    const reload = mount({ storage });
+    assert.equal(reload.find(n => n.props?.['aria-label'] === 'ไอคอนหนัง').role, 'img');
+});
+
+test('legacy category icons stay stable after deletion and icon edits autosave through undo and reload', () => {
+    const data = [
+        { id: 'old-1', name: 'หมวดแรก', items: savedData[0].items },
+        { id: 'old-2', name: 'หมวดสอง', icon: 'unknown', items: savedData[0].items },
+    ];
+    const storage = new Map([[storageKey, JSON.stringify(data)]]);
+    const app = mount({ storage });
+    assert.deepEqual(JSON.parse(storage.get(storageKey)).map(c => c.icon), ['food', 'travel']);
+    app.find(n => n.props?.['aria-label'] === 'ลบหมวดหมู่ หมวดแรก').onClick();
+    app.render();
+    assert.equal(app.find(n => n.props?.['aria-label'] === 'ไอคอนท่องเที่ยว').role, 'img');
+    app.find(n => n.props?.['aria-label'] === 'แก้ไขหมวดหมู่ หมวดสอง').onClick();
+    app.render();
+    app.find(n => n.type === 'Select' && n.props.name === 'edit-icon').onValueChange('games');
+    app.render();
+    assert.equal(JSON.parse(storage.get(storageKey))[0].icon, 'games');
+    assert.match(app.text(), /หมวดหมู่ของคุณ/);
+    app.wheel();
+    app.button('เลิกทำ').onClick();
+    app.render();
+    assert.deepEqual(JSON.parse(storage.get(storageKey)).map(c => c.icon), ['food', 'games']);
+    const reload = mount({ storage });
+    assert.equal(reload.find(n => n.props?.['aria-label'] === 'ไอคอนเกม').role, 'img');
 });
 
 test('spin reports the sector under the top pointer and supports immediate replay', () => {

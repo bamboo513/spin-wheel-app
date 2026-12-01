@@ -1,605 +1,629 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from "react";
-import { WheelCollection, WheelItem } from "@/types/wheel";
 import {
-    Plus,
-    Trash2,
-    Sparkles,
-    ArrowLeft,
-    ChevronRight,
-    Search,
-    X,
-    PencilLine,
-    Sun,
-    Moon,
-    Utensils,
-    Compass,
-    Gamepad2,
-    Film,
-    Dumbbell,
-    GripVertical,
-    MoreVertical,
-} from "lucide-react";
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useSyncExternalStore,
+} from "react";
+import { CollectionIcon, WheelCollection, WheelItem } from "@/types/wheel";
 import confetti from "canvas-confetti";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Menu } from "@base-ui/react/menu";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import AppHeader from "@/components/wheel/AppHeader";
+import CategoryDialog from "@/components/wheel/CategoryDialog";
+import CategoryPage from "@/components/wheel/CategoryPage";
+import WheelPage from "@/components/wheel/WheelPage";
+import WheelStage from "@/components/wheel/WheelStage";
+import WheelItemEditor from "@/components/wheel/WheelItemEditor";
+import UndoNotice from "@/components/wheel/UndoNotice";
+import { COLLECTION_ICONS } from "@/components/wheel/category-icons";
+import {
+  DEFAULT_COLLECTIONS,
+  PASTEL_RAINBOW_COLORS,
+  STORAGE_KEY,
+  isCollections,
+} from "@/lib/wheel-data";
+import { drawWheelCanvas } from "@/lib/draw-wheel";
 import WinnerDialog from "@/components/WinnerDialog";
 import KantaMascot from "@/components/KantaMascot";
 import { cn } from "@/lib/utils";
 import { getWheelSegments, getWinnerAtRotation } from "@/lib/wheel";
 
-// Kanta's blue palette; saved custom item colors are preserved.
-export const PASTEL_RAINBOW_COLORS = [
-    "#70C2FF", "#DCEAFF", "#9BD5FF", "#EAF2FF",
-    "#62B8FA", "#C7E4FF", "#88CBFF", "#DFEAFF",
-    "#73BFFF", "#BDDFFF", "#A9D9FF", "#E4EEFF",
-];
-
-const DEFAULT_COLLECTIONS: WheelCollection[] = [
-    {
-        id: "1",
-        name: "มื้อนี้กินอะไรดี?",
-        items: [
-            { id: "i1", text: "ส้มตำปูปลาร้า", color: "#70C2FF" },
-            { id: "i2", text: "ข้าวมันไก่", color: "#DCEAFF" },
-            { id: "i3", text: "ก๋วยเตี๋ยวเรือ", color: "#9BD5FF" },
-            { id: "i4", text: "สเต็กหมู", color: "#EAF2FF" },
-            { id: "i5", text: "ชาบู/หมูกระทะ", color: "#62B8FA" },
-        ],
-    },
-    {
-        id: "2",
-        name: "กิจกรรมวันหยุด",
-        items: [
-            { id: "j1", text: "อ่านหนังสือสไตล์มินิมอล", color: "#70C2FF" },
-            { id: "j2", text: "เขียนโค้ดโปรเจกต์เล่น", color: "#DCEAFF" },
-            { id: "j3", text: "ไปคาเฟ่ถ่ายรูป", color: "#62B8FA" },
-            { id: "j4", text: "นอนดูซีรีส์ยาวๆ", color: "#C7E4FF" },
-        ],
-    },
-];
-
-const STORAGE_KEY = "wheel-collections-v1";
-
-function isCollections(value: unknown): value is WheelCollection[] {
-    if (!Array.isArray(value) || value.length === 0) return false;
-    const ids = new Set<string>();
-    return value.every((collection) => {
-        if (!collection || typeof collection.id !== "string" || !collection.id || ids.has(collection.id) ||
-            typeof collection.name !== "string" || !collection.name.trim() || !Array.isArray(collection.items) ||
-            collection.items.length < 2) return false;
-        ids.add(collection.id);
-        const itemIds = new Set<string>();
-        return collection.items.every((item: WheelItem) => {
-            if (!item || typeof item.id !== "string" || !item.id || itemIds.has(item.id) ||
-                typeof item.text !== "string" || !item.text.trim() ||
-                (item.color !== undefined && (typeof item.color !== "string" || !/^#[0-9a-f]{6}$/i.test(item.color))) ||
-                (item.enabled !== undefined && typeof item.enabled !== "boolean")) return false;
-            itemIds.add(item.id);
-            return true;
-        });
-    });
-}
-
 type DeletedEntry =
-    | { type: "collection"; value: WheelCollection; index: number }
-    | { type: "item"; value: WheelItem; collectionId: string; index: number };
+  | { type: "collection"; value: WheelCollection; index: number }
+  | { type: "item"; value: WheelItem; collectionId: string; index: number };
 
 // Theme External Store ป้องกัน Hydration Mismatch
 const themeListeners = new Set<() => void>();
 
 function subscribeTheme(callback: () => void) {
-    themeListeners.add(callback);
+  themeListeners.add(callback);
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", callback);
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    mql.addEventListener("change", callback);
+  }
+  return () => {
+    themeListeners.delete(callback);
     if (typeof window !== "undefined") {
-        window.addEventListener("storage", callback);
-        const mql = window.matchMedia("(prefers-color-scheme: dark)");
-        mql.addEventListener("change", callback);
+      window.removeEventListener("storage", callback);
+      const mql = window.matchMedia("(prefers-color-scheme: dark)");
+      mql.removeEventListener("change", callback);
     }
-    return () => {
-        themeListeners.delete(callback);
-        if (typeof window !== "undefined") {
-            window.removeEventListener("storage", callback);
-            const mql = window.matchMedia("(prefers-color-scheme: dark)");
-            mql.removeEventListener("change", callback);
-        }
-    };
+  };
 }
 
 function getThemeSnapshot(): "light" | "dark" {
-    if (typeof window === "undefined") return "light";
-    let saved: string | null = null;
-    try { saved = localStorage.getItem("wheel-theme"); } catch { /* Storage may be unavailable. */ }
-    if (saved === "light" || saved === "dark") return saved;
-    return "light";
+  if (typeof window === "undefined") return "light";
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem("wheel-theme");
+  } catch {
+    /* Storage may be unavailable. */
+  }
+  if (saved === "light" || saved === "dark") return saved;
+  return "light";
 }
 
 function getThemeServerSnapshot(): "light" | "dark" {
-    return "light";
+  return "light";
 }
 
 export default function WheelApp() {
-    const [collections, setCollections] = useState<WheelCollection[]>(DEFAULT_COLLECTIONS);
-    const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
-    const [currentItems, setCurrentItems] = useState<WheelItem[]>([]);
-    const [newCollectionName, setNewCollectionName] = useState<string>("");
-    const [newItemText, setNewItemText] = useState<string>("");
-    const [isEditing, setIsEditing] = useState(false);
-    const [editingCollectionId, setEditingCollectionId] = useState<string | null>(null);
-    const editTriggerRef = useRef<HTMLButtonElement | null>(null);
-    const [searchText, setSearchText] = useState("");
-    const [showCreateForm, setShowCreateForm] = useState(false);
-    const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
-    const [collectionNameDraft, setCollectionNameDraft] = useState<string | null>(null);
-    const dragRef = useRef<{ id: string; target: string } | null>(null);
-    const [draggingId, setDraggingId] = useState<string | null>(null);
-    const editorHeadingRef = useRef<HTMLHeadingElement | null>(null);
-    const [isLoaded, setIsLoaded] = useState(false);
-    const [storageMessage, setStorageMessage] = useState("กำลังโหลดข้อมูลที่บันทึกไว้…");
-    const [deletedEntries, setDeletedEntries] = useState<DeletedEntry[]>([]);
-    const createHeadingRef = useRef<HTMLHeadingElement | null>(null);
-    const createButtonRef = useRef<HTMLButtonElement | null>(null);
-    const categoryHeadingRef = useRef<HTMLHeadingElement | null>(null);
-    const wheelButtonRef = useRef<HTMLButtonElement | null>(null);
-    const inlineHeadingRef = useRef<HTMLHeadingElement | null>(null);
-    const undoButtonRef = useRef<HTMLButtonElement | null>(null);
-    const lastDeletedEntry = deletedEntries.at(-1);
+  const [collections, setCollections] =
+    useState<WheelCollection[]>(DEFAULT_COLLECTIONS);
+  const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
+    null,
+  );
+  const [currentItems, setCurrentItems] = useState<WheelItem[]>([]);
+  const [newCollectionName, setNewCollectionName] = useState<string>("");
+  const [newCollectionIcon, setNewCollectionIcon] =
+    useState<CollectionIcon>("general");
+  const [newItemText, setNewItemText] = useState<string>("");
+  const [isEditing, setIsEditing] = useState(false);
+  const [editingCollectionId, setEditingCollectionId] = useState<string | null>(
+    null,
+  );
+  const editTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [searchText, setSearchText] = useState("");
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
+  const [collectionNameDraft, setCollectionNameDraft] = useState<string | null>(
+    null,
+  );
+  const dragRef = useRef<{ id: string; target: string } | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const editorHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [storageMessage, setStorageMessage] = useState(
+    "กำลังโหลดข้อมูลที่บันทึกไว้…",
+  );
+  const [deletedEntries, setDeletedEntries] = useState<DeletedEntry[]>([]);
+  const createHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const createButtonRef = useRef<HTMLButtonElement | null>(null);
+  const categoryHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const wheelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const inlineHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const undoButtonRef = useRef<HTMLButtonElement | null>(null);
+  const lastDeletedEntry = deletedEntries.at(-1);
 
-    useEffect(() => {
-        // Load browser-only data after hydration; never overwrite it with server defaults.
-        /* eslint-disable react-hooks/set-state-in-effect */
-        try {
-            const saved = localStorage.getItem(STORAGE_KEY);
-            if (saved !== null) {
-                const parsed: unknown = JSON.parse(saved);
-                if (!isCollections(parsed)) throw new Error("Invalid saved collections");
-                setCollections(parsed);
-            }
-            setStorageMessage("บันทึกอัตโนมัติในเบราว์เซอร์นี้");
-        } catch {
-            setStorageMessage("อ่านข้อมูลเดิมไม่ได้ กำลังใช้รายการเริ่มต้น การแก้ไขครั้งถัดไปจะบันทึกแทนข้อมูลเดิม");
-        }
-        setIsLoaded(true);
-        /* eslint-enable react-hooks/set-state-in-effect */
-    }, []);
-
-    const lastSavedCollectionsRef = useRef(collections);
-    useEffect(() => {
-        if (!isLoaded || lastSavedCollectionsRef.current === collections) return;
-        lastSavedCollectionsRef.current = collections;
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(collections));
-            // eslint-disable-next-line react-hooks/set-state-in-effect
-            setStorageMessage("บันทึกในเครื่องนี้แล้ว");
-        } catch {
-            setStorageMessage("บันทึกไม่สำเร็จ ข้อมูลอยู่ในหน้านี้ชั่วคราว กรุณาอย่ารีเฟรช");
-        }
-    }, [collections, isLoaded]);
-
-    const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getThemeServerSnapshot);
-    const [isResultDialogOpen, setIsResultDialogOpen] = useState(false);
-    const [isSpinning, setIsSpinning] = useState(false);
-    const [winner, setWinner] = useState<string | null>(null);
-    const [winnerItem, setWinnerItem] = useState<WheelItem | null>(null);
-    const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const currentRotationRef = useRef(0);
-    const animationFrameRef = useRef<number | null>(null);
-    const activeCollection = collections.find((col) => col.id === activeCollectionId);
-    const editingCollection = collections.find((col) => col.id === editingCollectionId);
-    const segments = getWheelSegments(currentItems);
-    const enabledCount = segments.length;
-
-    const cancelSpin = useCallback(() => {
-        if (animationFrameRef.current !== null) {
-            cancelAnimationFrame(animationFrameRef.current);
-            animationFrameRef.current = null;
-        }
-    }, []);
-    useEffect(() => cancelSpin, [cancelSpin]);
-    useEffect(() => {
-        document.documentElement.classList.toggle("dark", theme === "dark");
-    }, [theme]);
-    useEffect(() => {
-        if (!isLoaded) return;
-        if (activeCollectionId) {
-            const target = wheelButtonRef.current?.disabled ? inlineHeadingRef.current : wheelButtonRef.current;
-            target?.focus({ preventScroll: true });
-        }
-        else categoryHeadingRef.current?.focus({ preventScroll: true });
-        if (typeof window !== "undefined") window.scrollTo(0, 0);
-    }, [activeCollectionId, isLoaded]);
-    useEffect(() => {
-        if (lastDeletedEntry) undoButtonRef.current?.focus();
-    }, [lastDeletedEntry]);
-
-    const handleSelectCollection = (collection: WheelCollection) => {
-        cancelSpin();
-        setIsSpinning(false);
-        setIsResultDialogOpen(false);
-        setActiveCollectionId(collection.id);
-        setCollectionNameDraft(null);
-        setIsEditing(false);
-        setCurrentItems([...collection.items]);
-        setNewItemText("");
-        setNameDrafts({});
-        setWinner(null);
-        setWinnerItem(null);
-        currentRotationRef.current = 0;
-    };
-    const handleBackToHome = () => {
-        cancelSpin();
-        setIsSpinning(false);
-        setIsResultDialogOpen(false);
-        setActiveCollectionId(null);
-        setIsEditing(false);
-        setWinner(null);
-        setWinnerItem(null);
-    };
-    const handleDeleteCollection = (id: string) => {
-        if (collections.length <= 1) return;
-        const index = collections.findIndex((col) => col.id === id);
-        if (index < 0) return;
-        setDeletedEntries((entries) => [...entries, { type: "collection", value: collections[index], index }]);
-        setCollections((previous) => previous.filter((col) => col.id !== id));
-    };
-    const handleUndoDelete = () => {
-        if (!lastDeletedEntry || animationFrameRef.current !== null) return;
-        const entry = lastDeletedEntry;
-        if (entry.type === "collection") {
-            setCollections((previous) => {
-                const restored = [...previous];
-                restored.splice(entry.index, 0, entry.value);
-                return restored;
-            });
-        } else {
-            const collection = collections.find((col) => col.id === entry.collectionId);
-            if (!collection) return;
-            const restored = [...collection.items];
-            restored.splice(entry.index, 0, entry.value);
-            setCollections((previous) => previous.map((col) => col.id === entry.collectionId ? { ...col, items: restored } : col));
-            if (activeCollectionId === entry.collectionId) setCurrentItems(restored);
-        }
-        setDeletedEntries((entries) => entries.slice(0, -1));
-        if (isEditing) editorHeadingRef.current?.focus();
-        else if (activeCollectionId) wheelButtonRef.current?.focus();
-        else categoryHeadingRef.current?.focus();
-    };
-    const getItemColor = (item: WheelItem, index: number) => item.color || PASTEL_RAINBOW_COLORS[index % PASTEL_RAINBOW_COLORS.length];
-    const updateItems = (items: WheelItem[]) => {
-        setCurrentItems(items);
-        setCollections((previous) => previous.map((col) => col.id === activeCollectionId ? { ...col, items } : col));
-    };
-    const handleToggleItem = (id: string) => {
-        if (animationFrameRef.current !== null || !activeCollectionId) return;
-        updateItems(currentItems.map((item) => item.id === id ? { ...item, enabled: item.enabled === false } : item));
-        setWinner(null);
-        setWinnerItem(null);
-    };
-    const handleRenameItem = (id: string, text: string) => {
-        if (animationFrameRef.current !== null) return;
-        setNameDrafts((previous) => ({ ...previous, [id]: text }));
-        if (!text.trim()) return;
-        updateItems(currentItems.map((item) => item.id === id ? { ...item, text: text.trim() } : item));
-        setWinner(null);
-        setWinnerItem(null);
-    };
-    const handleRenameCollection = (name: string) => {
-        if (!editingCollectionId || animationFrameRef.current !== null) return;
-        setCollectionNameDraft(name);
-        if (!name.trim()) return;
-        setCollections((previous) => previous.map((col) => col.id === editingCollectionId ? { ...col, name: name.trim() } : col));
-    };
-    const handleMoveItem = (id: string, targetId: string) => {
-        if (animationFrameRef.current !== null || id === targetId) return;
-        const from = currentItems.findIndex((item) => item.id === id);
-        const to = currentItems.findIndex((item) => item.id === targetId);
-        if (from < 0 || to < 0) return;
-        const reordered = [...currentItems];
-        const [item] = reordered.splice(from, 1);
-        reordered.splice(to, 0, item);
-        updateItems(reordered);
-    };
-    const drawWheel = useCallback((rotation = 0, isDark = false) => {
-        const canvas = canvasRef.current;
-        const ctx = canvas?.getContext("2d");
-        if (!canvas || !ctx) return;
-        const fontFamily = getComputedStyle(canvas).fontFamily;
-        const center = canvas.width / 2;
-        const radius = center - 12;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        const wheelSegments = getWheelSegments(currentItems);
-        if (wheelSegments.length === 0) {
-            ctx.fillStyle = isDark ? "#a3c4e2" : "#5e7793";
-            ctx.font = `16px ${fontFamily}`;
-            ctx.textAlign = "center";
-            ctx.fillText("เปิดอย่างน้อย 1 ตัวเลือกเพื่อหมุน", center, center);
-            return;
-        }
-        wheelSegments.forEach(({ item, startAngle, endAngle }, index) => {
-            const angle = rotation + startAngle;
-            const arcSize = endAngle - startAngle;
-            ctx.beginPath();
-            ctx.moveTo(center, center);
-            ctx.arc(center, center, radius, angle, angle + arcSize);
-            ctx.closePath();
-            ctx.fillStyle = item.color || PASTEL_RAINBOW_COLORS[index % PASTEL_RAINBOW_COLORS.length];
-            ctx.fill();
-            ctx.strokeStyle = isDark ? "#283d54" : "#ffffff";
-            ctx.lineWidth = 3;
-            ctx.stroke();
-            ctx.save();
-            ctx.translate(center, center);
-            ctx.rotate(angle + arcSize / 2);
-            ctx.textAlign = "right";
-            ctx.textBaseline = "middle";
-            ctx.fillStyle = "#173e62";
-            ctx.font = `bold 14px ${fontFamily}`;
-            const label = item.text.length > 16 ? item.text.slice(0, 14) + "…" : item.text;
-            if (arcSize > 0.08) ctx.fillText(label, radius - 22, 0, radius - 85);
-            ctx.restore();
-        });
-        ctx.beginPath();
-        ctx.arc(center, center, radius, 0, 2 * Math.PI);
-        ctx.strokeStyle = isDark ? "#324c68" : "#ffffff";
-        ctx.lineWidth = 4;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(center, center, 52, 0, 2 * Math.PI);
-        ctx.fillStyle = "#0079c8";
-        ctx.fill();
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 4;
-        ctx.stroke();
-        ctx.textAlign = "center";
-        ctx.fillStyle = "#ffffff";
-        ctx.font = `bold 14px ${fontFamily}`;
-        ctx.fillText("หมุน!", center, center + 22);
-        ctx.font = `10px ${fontFamily}`;
-        ctx.fillText("SPIN", center, center + 36);
-    }, [currentItems]);
-    useEffect(() => {
-        if (activeCollectionId) drawWheel(currentRotationRef.current, theme === "dark");
-        let cancelled = false;
-        document.fonts?.ready.then(() => {
-            if (!cancelled && activeCollectionId && animationFrameRef.current === null) {
-                drawWheel(currentRotationRef.current, theme === "dark");
-            }
-        });
-        return () => { cancelled = true; };
-    }, [drawWheel, theme, activeCollectionId, isEditing]);
-
-    const spinWheel = useCallback(() => {
-        if (animationFrameRef.current !== null || !activeCollectionId || !currentItems.some((item) => item.enabled !== false) || isEditing) return;
-        setIsSpinning(true);
-        setIsResultDialogOpen(false);
-        setWinner(null);
-        setWinnerItem(null);
-        const startAngle = currentRotationRef.current;
-        const totalRotation = startAngle + (5 + Math.random() * 5) * 2 * Math.PI + Math.random() * 2 * Math.PI;
-        const startTime = performance.now();
-        const animateSpin = (time: number) => {
-            const progress = Math.min((time - startTime) / 4000, 1);
-            const angle = startAngle + (totalRotation - startAngle) * (1 - Math.pow(1 - progress, 3));
-            drawWheel(angle, theme === "dark");
-            if (progress < 1) {
-                animationFrameRef.current = requestAnimationFrame(animateSpin);
-            } else {
-                animationFrameRef.current = null;
-                currentRotationRef.current = totalRotation % (2 * Math.PI);
-                setIsSpinning(false);
-                const selected = getWinnerAtRotation(currentItems, currentRotationRef.current);
-                if (!selected) return;
-                setWinner(selected.text);
-                setWinnerItem(selected);
-                setIsResultDialogOpen(true);
-                confetti({ particleCount: 75, spread: 80, origin: { y: 0.5 }, colors: PASTEL_RAINBOW_COLORS });
-            }
-        };
-        animationFrameRef.current = requestAnimationFrame(animateSpin);
-    }, [activeCollectionId, currentItems, drawWheel, theme, isEditing]);
-
-    const handleAddItem = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (animationFrameRef.current !== null || !newItemText.trim() || !activeCollectionId) return;
-        const colors = PASTEL_RAINBOW_COLORS.filter((color) => color !== currentItems.at(-1)?.color);
-        updateItems([...currentItems, { id: crypto.randomUUID(), text: newItemText.trim(), color: colors[Math.floor(Math.random() * colors.length)], enabled: true }]);
-        setNewItemText("");
-    };
-    const handleDeleteItem = (id: string) => {
-        if (animationFrameRef.current !== null || !activeCollectionId || currentItems.length <= 2) return;
-        const index = currentItems.findIndex((item) => item.id === id);
-        if (index < 0) return;
-        setDeletedEntries((entries) => [...entries, { type: "item", value: currentItems[index], collectionId: activeCollectionId, index }]);
-        updateItems(currentItems.filter((item) => item.id !== id));
-    };
-    const handleCreateCollection = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!newCollectionName.trim()) return;
-        const collection: WheelCollection = {
-            id: crypto.randomUUID(), name: newCollectionName.trim(),
-            items: [
-                { id: crypto.randomUUID(), text: "ตัวเลือกที่ 1", color: PASTEL_RAINBOW_COLORS[0] },
-                { id: crypto.randomUUID(), text: "ตัวเลือกที่ 2", color: PASTEL_RAINBOW_COLORS[1] },
-            ],
-        };
-        setCollections((previous) => [...previous, collection]);
-        setNewCollectionName("");
-        handleSelectCollection(collection);
-        setShowCreateForm(false);
-        setIsEditing(true);
-    };
-const handleToggleTheme = () => {
-        try {
-            localStorage.setItem("wheel-theme", theme === "light" ? "dark" : "light");
-            themeListeners.forEach((listener) => listener());
-        } catch { /* Theme storage may be unavailable. */ }
-    };
-
-    const filteredCollections = collections.filter((col) =>
-        `${col.name} ${col.items.map((item) => item.text).join(" ")}`.toLocaleLowerCase().includes(searchText.trim().toLocaleLowerCase())
-    );
-    const collectionIcons = [Utensils, Compass, Gamepad2, Film, Dumbbell];
-
-    const undoNotice = (lastDeletedEntry && (
-                        <div className="undo-notice">
-                            <div><p role="status">ลบ{lastDeletedEntry.type === "collection" ? `หมวดหมู่ “${lastDeletedEntry.value.name}”` : `ตัวเลือก “${lastDeletedEntry.value.text}”`} แล้ว</p><small>เลิกทำได้จนกว่าจะรีเฟรชหรือปิดหน้านี้</small></div>
-                            <Button ref={undoButtonRef} variant="outline" onClick={handleUndoDelete} disabled={isSpinning}>เลิกทำ</Button>
-                        </div>
-                    ));
-
-    const itemEditor = (<>
-                            <div className="editor-list-heading"><h2 ref={!isEditing ? inlineHeadingRef : undefined} tabIndex={-1}>รายการในวงล้อ <span className="count-badge">{currentItems.length} รายการ</span></h2></div>
-                            <p id="item-help" className="sr-only">เปิดใช้งาน {enabledCount} จาก {currentItems.length} ตัวเลือก · ปิดตัวเลือกเพื่อพักไว้โดยไม่ต้องลบ</p>
-                            <p id="reorder-help" className="sr-only">แก้ชื่อได้ในช่องข้อความ · ลากที่จุดจับเพื่อเรียงลำดับ หรือโฟกัสจุดจับแล้วกดลูกศรขึ้น–ลง</p>
-                            {enabledCount === 0 && <p role="status" className="selection-warning">เปิดอย่างน้อย 1 ตัวเลือกเพื่อหมุนวงล้อ</p>}
-                            <div className="editor-item-list" role="list" aria-describedby="item-help">
-                                {currentItems.map((item, idx) => {
-                                    const enabled = item.enabled !== false;
-                                    return (
-                                        <div key={item.id} data-item-id={item.id} role="listitem" className={cn("editor-item option-row", !enabled && "option-disabled", draggingId === item.id && "option-dragging")}>
-                                            <div className="option-main">
-                                                <button type="button" className="reorder-handle" aria-label={`เรียงลำดับ ${item.text}`} aria-describedby="reorder-help" disabled={isSpinning}
-                                                    onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId); dragRef.current = { id: item.id, target: item.id }; setDraggingId(item.id); }}
-                                                    onPointerMove={(e) => { const drag = dragRef.current; if (!drag) return; const row = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-item-id]'); if (row && e.currentTarget.closest('[role="list"]')?.contains(row)) drag.target = row.getAttribute('data-item-id') || drag.id; }}
-                                                    onPointerUp={() => { const drag = dragRef.current; dragRef.current = null; setDraggingId(null); if (drag) handleMoveItem(drag.id, drag.target); }}
-                                                    onPointerCancel={() => { dragRef.current = null; setDraggingId(null); }}
-                                                    onKeyDown={(e) => { if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return; e.preventDefault(); const target = currentItems[idx + (e.key === "ArrowUp" ? -1 : 1)]; if (target) handleMoveItem(item.id, target.id); }}
-                                                ><GripVertical className="size-4" /></button>
-                                                <span className="item-number" style={{ backgroundColor: getItemColor(item, idx) }}>{idx + 1}</span><div className="item-text"><Input aria-label={`แก้ไขชื่อรายการ ${idx + 1}`} value={nameDrafts[item.id] ?? item.text} onChange={(e) => handleRenameItem(item.id, e.target.value)} onBlur={() => setNameDrafts((previous) => { const next = { ...previous }; delete next[item.id]; return next; })} disabled={isSpinning} aria-invalid={nameDrafts[item.id] !== undefined && !nameDrafts[item.id].trim()} />{nameDrafts[item.id] !== undefined && !nameDrafts[item.id].trim() && <small role="alert">ชื่อต้องไม่ว่าง ระบบจะใช้ชื่อเดิม</small>}{!enabled && <small>พักไว้ · ไม่ร่วมสุ่ม</small>}</div>
-                                                <button type="button" role="switch" aria-label={`เปิดใช้งาน ${item.text}`} aria-checked={enabled} onClick={() => handleToggleItem(item.id)} disabled={isSpinning} className="switch-control"><span className="switch-track"><span /></span></button>
-                                                <Button variant="ghost" size="icon" onClick={() => handleDeleteItem(item.id)} aria-label={`ลบตัวเลือก ${item.text}`} disabled={isSpinning || currentItems.length <= 2} className="delete-item"><Trash2 className="size-4" /></Button>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                            <form onSubmit={handleAddItem} className="surface-panel add-item-form"><label htmlFor="item-text">เพิ่มตัวเลือกใหม่</label><div className="input-row"><Input disabled={isSpinning} id="item-text" placeholder="พิมพ์ชื่อรายการใหม่…" value={newItemText} onChange={(e) => setNewItemText(e.target.value)} required /><Button type="submit" disabled={isSpinning} aria-label="เพิ่มตัวเลือก" className="add-item-button"><Plus className="size-5" /><span className="sr-only">เพิ่ม</span></Button></div></form>
-    </>);
-
-    if (!isLoaded) {
-        return <main className="kanta-loading" aria-busy="true"><KantaMascot className="size-20" /><p role="status">กำลังโหลด…</p></main>;
+  useEffect(() => {
+    // Load browser-only data after hydration; never overwrite it with server defaults.
+    /* eslint-disable react-hooks/set-state-in-effect */
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved !== null) {
+        const parsed: unknown = JSON.parse(saved);
+        if (!isCollections(parsed))
+          throw new Error("Invalid saved collections");
+        // Preserve legacy card icons once, so deleting another card cannot change them.
+        setCollections(
+          parsed.map((collection, index) => ({
+            ...collection,
+            icon:
+              COLLECTION_ICONS.find((entry) => entry.key === collection.icon)
+                ?.key ?? COLLECTION_ICONS[index % 5].key,
+          })),
+        );
+      }
+      setStorageMessage("บันทึกอัตโนมัติในเบราว์เซอร์นี้");
+    } catch {
+      setStorageMessage(
+        "อ่านข้อมูลเดิมไม่ได้ กำลังใช้รายการเริ่มต้น การแก้ไขครั้งถัดไปจะบันทึกแทนข้อมูลเดิม",
+      );
     }
+    setIsLoaded(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
 
-    return (
-        <main className="kanta-app">
-            <div className="app-shell">
-                <header className="app-header">
-                    <a className="brand" href="#" onClick={(e) => { e.preventDefault(); handleBackToHome(); }} aria-label="Kanta กลับหน้าหมวดหมู่">
-                        <KantaMascot className="brand-mascot" />
-                        <span>Kanta</span>
-                    </a>
-                    <div className="header-actions">
-                        <Button variant="ghost" size="icon" className="theme-button" onClick={handleToggleTheme} aria-label={theme === "light" ? "ใช้ธีมมืด" : "ใช้ธีมสว่าง"}>
-                            {theme === "light" ? <Sun className="size-5" /> : <Moon className="size-5" />}
-                        </Button>
-                    </div>
-                </header>
+  const lastSavedCollectionsRef = useRef(collections);
+  useEffect(() => {
+    if (!isLoaded || lastSavedCollectionsRef.current === collections) return;
+    lastSavedCollectionsRef.current = collections;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(collections));
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setStorageMessage("บันทึกในเครื่องนี้แล้ว");
+    } catch {
+      setStorageMessage(
+        "บันทึกไม่สำเร็จ ข้อมูลอยู่ในหน้านี้ชั่วคราว กรุณาอย่ารีเฟรช",
+      );
+    }
+  }, [collections, isLoaded]);
 
-                <div className={cn("app-content", activeCollectionId && "workspace-content")}>
-                    {!isEditing && undoNotice}
+  const theme = useSyncExternalStore(
+    subscribeTheme,
+    getThemeSnapshot,
+    getThemeServerSnapshot,
+  );
+  const [isResultDialogOpen, setIsResultDialogOpen] = useState(false);
+  const [isSpinning, setIsSpinning] = useState(false);
+  const [winner, setWinner] = useState<string | null>(null);
+  const [winnerItem, setWinnerItem] = useState<WheelItem | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const currentRotationRef = useRef(0);
+  const animationFrameRef = useRef<number | null>(null);
+  const activeCollection = collections.find(
+    (col) => col.id === activeCollectionId,
+  );
+  const editingCollection = collections.find(
+    (col) => col.id === editingCollectionId,
+  );
+  const segments = getWheelSegments(currentItems);
+  const enabledCount = segments.length;
 
-                    {!activeCollectionId ? (
-                        <section className="folder-page">
-                            <div className="folder-toolbar">
-                                <div className="search-field">
-                                    <Search className="size-4 shrink-0" aria-hidden="true" />
-                                    <label htmlFor="folder-search" className="sr-only">ค้นหาหมวดหมู่</label>
-                                    <Input id="folder-search" placeholder="ค้นหาหมวดหมู่หรือตัวเลือก…" value={searchText} onChange={(e) => setSearchText(e.target.value)} />
-                                    {searchText.length > 0 && <button type="button" className="clear-search" aria-label="ล้างคำค้น" onClick={() => { setSearchText(""); categoryHeadingRef.current?.focus({ preventScroll: true }); }}><X className="size-4" aria-hidden="true" /></button>}
-                                </div>
-                            </div>
-                            <h2 ref={categoryHeadingRef} tabIndex={-1} className="section-label outline-none" aria-live="polite" aria-atomic="true">{searchText.trim() ? `พบ ${filteredCollections.length} หมวดหมู่` : <>หมวดหมู่ของคุณ <span>{filteredCollections.length} หมวดหมู่</span></>}</h2>
-                            <div className="folder-grid">
-                                {filteredCollections.map((col) => {
-                                    const iconIndex = collections.findIndex((entry) => entry.id === col.id) % collectionIcons.length;
-                                    const Icon = collectionIcons[iconIndex];
-                                    return (
-                                        <article key={col.id} className={`folder-card card-tone-${iconIndex}`}>
-                                            <div className="folder-card-top"><span className="folder-icon"><Icon className="size-5" /></span><span className="count-badge">{col.items.length} รายการ</span></div>
-                                            <h3 title={col.name}>{col.name}</h3>
-                                            <div className="item-preview">{col.items.slice(0, 3).map((item) => <span key={item.id}>{item.text}</span>)}</div>
-                                            <div className="folder-card-actions">
-                                                <button type="button" onClick={() => handleSelectCollection(col)} aria-label={`เปิดหมวดหมู่ ${col.name}`} className="open-folder">หมุนเลย <ChevronRight className="size-4" /></button>
-                                                <Menu.Root>
-                                                    <Menu.Trigger ref={editingCollectionId === col.id ? editTriggerRef : undefined} aria-label={`เมนูหมวดหมู่ ${col.name}`} className="folder-menu-trigger"><MoreVertical className="size-5" /></Menu.Trigger>
-                                                    <Menu.Portal>
-                                                        <Menu.Positioner side="bottom" align="end" sideOffset={6} className="folder-menu-positioner">
-                                                            <Menu.Popup className="folder-menu-popup">
-                                                                <Menu.Item aria-label={`แก้ไขหมวดหมู่ ${col.name}`} className="folder-menu-item" onClick={() => { setEditingCollectionId(col.id); setCollectionNameDraft(null); setIsEditing(true); }}><PencilLine className="size-4" /> แก้ไข</Menu.Item>
-                                                                <Menu.Item className="folder-menu-item folder-menu-delete" disabled={collections.length <= 1} aria-label={`ลบหมวดหมู่ ${col.name}`} onClick={() => handleDeleteCollection(col.id)}><Trash2 className="size-4" /> ลบ</Menu.Item>
-                                                            </Menu.Popup>
-                                                        </Menu.Positioner>
-                                                    </Menu.Portal>
-                                                </Menu.Root>
-                                            </div>
-                                        </article>
-                                    );
-                                })}
-                                <button ref={createButtonRef} type="button" className="add-folder-card" onClick={() => setShowCreateForm(true)}><span><Plus className="size-6" /></span><strong>เพิ่มหมวดหมู่ใหม่</strong></button>
-                            </div>
-                            {filteredCollections.length === 0 && <p role="status" className="empty-search">ไม่พบหมวดหมู่ ลองค้นหาด้วยคำอื่น หรือสร้างหมวดหมู่ใหม่</p>}
-                        </section>
-                    ) : (
-                        <section className="wheel-page">
-                            <div className="wheel-page-heading"><Button variant="secondary" size="icon" onClick={handleBackToHome} aria-label="กลับหน้าหมวดหมู่"><ArrowLeft className="size-4" /></Button><div><h1>{activeCollection?.name} <Sparkles className="size-4 text-amber-400" /></h1></div></div>
-                            <div className="wheel-stage">
-                                <div className="wheel-pointer" aria-hidden="true"><span /></div>
-                                <button ref={wheelButtonRef} type="button" disabled={isSpinning || enabledCount === 0} aria-label="คลิกที่วงล้อเพื่อเริ่มหมุน" onClick={spinWheel} className={cn("wheel-canvas-button", isSpinning && "is-spinning")}>
-                                    <canvas ref={canvasRef} width={440} height={440} aria-hidden="true" />
-                                    {enabledCount > 0 && <KantaMascot className="wheel-center-mascot" />}
-                                </button>
-                            </div>
-                            <p role="status" className="wheel-hint">{enabledCount === 0 ? "เปิดอย่างน้อย 1 ตัวเลือกในหน้าแก้ไขเพื่อเริ่มหมุน" : isSpinning ? "คันตะกำลังเลือกให้… รอลุ้นได้เลย!" : "แตะที่วงล้อ หรือกดปุ่มด้านล่างเพื่อเริ่มหมุน"}</p>
-                            <section className="inline-item-editor" aria-label="แก้ไขรายการใต้วงล้อ">{itemEditor}</section>
-                        </section>
-                    )}
-                    {storageMessage !== "บันทึกในเครื่องนี้แล้ว" && storageMessage !== "บันทึกอัตโนมัติในเบราว์เซอร์นี้" && (
-                        <p role="status" className="storage-status">{storageMessage}</p>
-                    )}
-                </div>
+  const cancelSpin = useCallback(() => {
+    if (animationFrameRef.current !== null) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+  }, []);
+  useEffect(() => cancelSpin, [cancelSpin]);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+  }, [theme]);
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (activeCollectionId) {
+      const target = wheelButtonRef.current?.disabled
+        ? inlineHeadingRef.current
+        : wheelButtonRef.current;
+      target?.focus({ preventScroll: true });
+    } else categoryHeadingRef.current?.focus({ preventScroll: true });
+    if (typeof window !== "undefined") window.scrollTo(0, 0);
+  }, [activeCollectionId, isLoaded]);
+  useEffect(() => {
+    if (lastDeletedEntry) undoButtonRef.current?.focus();
+  }, [lastDeletedEntry]);
 
-            </div>
-            {showCreateForm && (
-                <Dialog open={showCreateForm} onOpenChange={(open) => { setShowCreateForm(open); if (!open) setNewCollectionName(""); }}>
-                    <DialogContent className="kanta-app create-dialog" initialFocus={createHeadingRef} finalFocus={createButtonRef}>
-                        <DialogHeader className="create-dialog-header">
-                            <DialogTitle ref={createHeadingRef} tabIndex={-1}>เพิ่มหมวดหมู่ใหม่</DialogTitle>
-                            <DialogDescription>ตั้งชื่อหมวดหมู่ แล้วเพิ่มตัวเลือกที่ต้องการสุ่มได้เลย</DialogDescription>
-                        </DialogHeader>
-                        <form id="create-collection" onSubmit={handleCreateCollection} className="create-form">
-                            <div className="create-dialog-fields">
-                                <label htmlFor="collection-name">ตั้งชื่อหมวดหมู่ใหม่</label>
-                                <Input id="collection-name" placeholder="เช่น กินอะไรดี?, ที่เที่ยววันหยุด" value={newCollectionName} onChange={(e) => setNewCollectionName(e.target.value)} required />
-                            </div>
-                            <div className="create-dialog-actions">
-                                <Button type="button" variant="outline" onClick={() => { setShowCreateForm(false); setNewCollectionName(""); }}>ยกเลิก</Button>
-                                <Button type="submit" className="create-dialog-submit" disabled={!newCollectionName.trim()}>สร้างหมวดหมู่</Button>
-                            </div>
-                        </form>
-                    </DialogContent>
-                </Dialog>
-            )}
-            {isEditing && editingCollection && (
-                <Dialog open={isEditing} onOpenChange={setIsEditing}>
-                    <DialogContent className="kanta-app create-dialog" initialFocus={editorHeadingRef} finalFocus={editTriggerRef}>
-                        <DialogHeader className="create-dialog-header"><DialogTitle ref={editorHeadingRef} tabIndex={-1}>แก้ไขหมวดหมู่</DialogTitle><DialogDescription>แก้ไขชื่อหมวดหมู่ ระบบบันทึกให้อัตโนมัติ</DialogDescription></DialogHeader>
-                        <form className="create-form" onSubmit={(event) => { event.preventDefault(); setIsEditing(false); }}>
-                            <div className="create-dialog-fields">
-                                <label htmlFor="edit-collection-name">ชื่อหมวดหมู่</label>
-                                <Input id="edit-collection-name" value={collectionNameDraft ?? editingCollection.name} onChange={(e) => handleRenameCollection(e.target.value)} onBlur={() => setCollectionNameDraft(null)} disabled={isSpinning} aria-invalid={collectionNameDraft !== null && !collectionNameDraft.trim()} aria-describedby="collection-name-help" />
-                                <p id="collection-name-help" className="helper-text mt-2" role={collectionNameDraft !== null && !collectionNameDraft.trim() ? "alert" : undefined}>{collectionNameDraft !== null && !collectionNameDraft.trim() ? "ชื่อต้องไม่ว่าง ระบบจะใช้ชื่อที่บันทึกไว้ล่าสุด" : "แก้ชื่อได้ทันที บันทึกอัตโนมัติ"}</p>
-                            </div>
-                            <div className="create-dialog-actions">
-                                <Button type="button" variant="outline" onClick={() => setIsEditing(false)}>ปิด</Button>
-                                <Button type="submit" className="create-dialog-submit">เสร็จสิ้น</Button>
-                            </div>
-                        </form>
-                    </DialogContent>
-                </Dialog>
-            )}
-            {winner && activeCollection && <WinnerDialog isResultDialogOpen={isResultDialogOpen} setIsResultDialogOpen={setIsResultDialogOpen} winner={winner} winnerItem={winnerItem} activeCollection={activeCollection} spinWheel={spinWheel} returnFocusRef={wheelButtonRef} />}
-        </main>
+  const handleSelectCollection = (collection: WheelCollection) => {
+    cancelSpin();
+    setIsSpinning(false);
+    setIsResultDialogOpen(false);
+    setActiveCollectionId(collection.id);
+    setCollectionNameDraft(null);
+    setIsEditing(false);
+    setCurrentItems([...collection.items]);
+    setNewItemText("");
+    setNameDrafts({});
+    setWinner(null);
+    setWinnerItem(null);
+    currentRotationRef.current = 0;
+  };
+  const handleBackToHome = () => {
+    cancelSpin();
+    setIsSpinning(false);
+    setIsResultDialogOpen(false);
+    setActiveCollectionId(null);
+    setIsEditing(false);
+    setWinner(null);
+    setWinnerItem(null);
+  };
+  const handleDeleteCollection = (id: string) => {
+    if (collections.length <= 1) return;
+    const index = collections.findIndex((col) => col.id === id);
+    if (index < 0) return;
+    setDeletedEntries((entries) => [
+      ...entries,
+      { type: "collection", value: collections[index], index },
+    ]);
+    setCollections((previous) => previous.filter((col) => col.id !== id));
+  };
+  const handleUndoDelete = () => {
+    if (!lastDeletedEntry || animationFrameRef.current !== null) return;
+    const entry = lastDeletedEntry;
+    if (entry.type === "collection") {
+      setCollections((previous) => {
+        const restored = [...previous];
+        restored.splice(entry.index, 0, entry.value);
+        return restored;
+      });
+    } else {
+      const collection = collections.find(
+        (col) => col.id === entry.collectionId,
+      );
+      if (!collection) return;
+      const restored = [...collection.items];
+      restored.splice(entry.index, 0, entry.value);
+      setCollections((previous) =>
+        previous.map((col) =>
+          col.id === entry.collectionId ? { ...col, items: restored } : col,
+        ),
+      );
+      if (activeCollectionId === entry.collectionId) setCurrentItems(restored);
+    }
+    setDeletedEntries((entries) => entries.slice(0, -1));
+    if (isEditing) editorHeadingRef.current?.focus();
+    else if (activeCollectionId) wheelButtonRef.current?.focus();
+    else categoryHeadingRef.current?.focus();
+  };
+  const getItemColor = (item: WheelItem, index: number) =>
+    item.color || PASTEL_RAINBOW_COLORS[index % PASTEL_RAINBOW_COLORS.length];
+  const updateItems = (items: WheelItem[]) => {
+    setCurrentItems(items);
+    setCollections((previous) =>
+      previous.map((col) =>
+        col.id === activeCollectionId ? { ...col, items } : col,
+      ),
     );
+  };
+  const handleToggleItem = (id: string) => {
+    if (animationFrameRef.current !== null || !activeCollectionId) return;
+    updateItems(
+      currentItems.map((item) =>
+        item.id === id ? { ...item, enabled: item.enabled === false } : item,
+      ),
+    );
+    setWinner(null);
+    setWinnerItem(null);
+  };
+  const handleRenameItem = (id: string, text: string) => {
+    if (animationFrameRef.current !== null) return;
+    setNameDrafts((previous) => ({ ...previous, [id]: text }));
+    if (!text.trim()) return;
+    updateItems(
+      currentItems.map((item) =>
+        item.id === id ? { ...item, text: text.trim() } : item,
+      ),
+    );
+    setWinner(null);
+    setWinnerItem(null);
+  };
+  const handleRenameCollection = (name: string) => {
+    if (!editingCollectionId || animationFrameRef.current !== null) return;
+    setCollectionNameDraft(name);
+    if (!name.trim()) return;
+    setCollections((previous) =>
+      previous.map((col) =>
+        col.id === editingCollectionId ? { ...col, name: name.trim() } : col,
+      ),
+    );
+  };
+  const handleMoveItem = (id: string, targetId: string) => {
+    if (animationFrameRef.current !== null || id === targetId) return;
+    const from = currentItems.findIndex((item) => item.id === id);
+    const to = currentItems.findIndex((item) => item.id === targetId);
+    if (from < 0 || to < 0) return;
+    const reordered = [...currentItems];
+    const [item] = reordered.splice(from, 1);
+    reordered.splice(to, 0, item);
+    updateItems(reordered);
+  };
+  const drawWheel = useCallback(
+    (rotation = 0, isDark = false) => {
+      drawWheelCanvas(canvasRef.current, currentItems, rotation, isDark);
+    },
+    [currentItems],
+  );
+  useEffect(() => {
+    if (activeCollectionId)
+      drawWheel(currentRotationRef.current, theme === "dark");
+    let cancelled = false;
+    document.fonts?.ready.then(() => {
+      if (
+        !cancelled &&
+        activeCollectionId &&
+        animationFrameRef.current === null
+      ) {
+        drawWheel(currentRotationRef.current, theme === "dark");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawWheel, theme, activeCollectionId, isEditing]);
+
+  const spinWheel = useCallback(() => {
+    if (
+      animationFrameRef.current !== null ||
+      !activeCollectionId ||
+      !currentItems.some((item) => item.enabled !== false) ||
+      isEditing
+    )
+      return;
+    setIsSpinning(true);
+    setIsResultDialogOpen(false);
+    setWinner(null);
+    setWinnerItem(null);
+    const startAngle = currentRotationRef.current;
+    const totalRotation =
+      startAngle +
+      (5 + Math.random() * 5) * 2 * Math.PI +
+      Math.random() * 2 * Math.PI;
+    const startTime = performance.now();
+    const animateSpin = (time: number) => {
+      const progress = Math.min((time - startTime) / 4000, 1);
+      const angle =
+        startAngle +
+        (totalRotation - startAngle) * (1 - Math.pow(1 - progress, 3));
+      drawWheel(angle, theme === "dark");
+      if (progress < 1) {
+        animationFrameRef.current = requestAnimationFrame(animateSpin);
+      } else {
+        animationFrameRef.current = null;
+        currentRotationRef.current = totalRotation % (2 * Math.PI);
+        setIsSpinning(false);
+        const selected = getWinnerAtRotation(
+          currentItems,
+          currentRotationRef.current,
+        );
+        if (!selected) return;
+        setWinner(selected.text);
+        setWinnerItem(selected);
+        setIsResultDialogOpen(true);
+        confetti({
+          particleCount: 75,
+          spread: 80,
+          origin: { y: 0.5 },
+          colors: PASTEL_RAINBOW_COLORS,
+        });
+      }
+    };
+    animationFrameRef.current = requestAnimationFrame(animateSpin);
+  }, [activeCollectionId, currentItems, drawWheel, theme, isEditing]);
+
+  const handleAddItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      animationFrameRef.current !== null ||
+      !newItemText.trim() ||
+      !activeCollectionId
+    )
+      return;
+    const colors = PASTEL_RAINBOW_COLORS.filter(
+      (color) => color !== currentItems.at(-1)?.color,
+    );
+    updateItems([
+      ...currentItems,
+      {
+        id: crypto.randomUUID(),
+        text: newItemText.trim(),
+        color: colors[Math.floor(Math.random() * colors.length)],
+        enabled: true,
+      },
+    ]);
+    setNewItemText("");
+  };
+  const handleDeleteItem = (id: string) => {
+    if (
+      animationFrameRef.current !== null ||
+      !activeCollectionId ||
+      currentItems.length <= 2
+    )
+      return;
+    const index = currentItems.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    setDeletedEntries((entries) => [
+      ...entries,
+      {
+        type: "item",
+        value: currentItems[index],
+        collectionId: activeCollectionId,
+        index,
+      },
+    ]);
+    updateItems(currentItems.filter((item) => item.id !== id));
+  };
+  const handleCreateCollection = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCollectionName.trim()) return;
+    const collection: WheelCollection = {
+      id: crypto.randomUUID(),
+      name: newCollectionName.trim(),
+      icon: newCollectionIcon,
+      items: [
+        {
+          id: crypto.randomUUID(),
+          text: "ตัวเลือกที่ 1",
+          color: PASTEL_RAINBOW_COLORS[0],
+        },
+        {
+          id: crypto.randomUUID(),
+          text: "ตัวเลือกที่ 2",
+          color: PASTEL_RAINBOW_COLORS[1],
+        },
+      ],
+    };
+    setCollections((previous) => [...previous, collection]);
+    setNewCollectionName("");
+    setNewCollectionIcon("general");
+    handleSelectCollection(collection);
+    setShowCreateForm(false);
+  };
+  const handleToggleTheme = () => {
+    try {
+      localStorage.setItem("wheel-theme", theme === "light" ? "dark" : "light");
+      themeListeners.forEach((listener) => listener());
+    } catch {
+      /* Theme storage may be unavailable. */
+    }
+  };
+
+  const filteredCollections = collections.filter((col) =>
+    `${col.name} ${col.items.map((item) => item.text).join(" ")}`
+      .toLocaleLowerCase()
+      .includes(searchText.trim().toLocaleLowerCase()),
+  );
+  const undoNotice = lastDeletedEntry ? (
+    <UndoNotice
+      message={`ลบ${lastDeletedEntry.type === "collection" ? `หมวดหมู่ “${lastDeletedEntry.value.name}”` : `ตัวเลือก “${lastDeletedEntry.value.text}”`} แล้ว`}
+      disabled={isSpinning}
+      buttonRef={undoButtonRef}
+      onUndo={handleUndoDelete}
+    />
+  ) : null;
+
+  if (!isLoaded) {
+    return (
+      <main className="kanta-loading" aria-busy="true">
+        <KantaMascot className="size-20" />
+        <p role="status">กำลังโหลด…</p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="kanta-app">
+      <div className="app-shell">
+        <AppHeader
+          theme={theme}
+          onHome={handleBackToHome}
+          onToggleTheme={handleToggleTheme}
+        />
+        <div
+          className={cn(
+            "app-content",
+            activeCollectionId && "workspace-content",
+          )}
+        >
+          {!isEditing && undoNotice}
+          {!activeCollectionId ? (
+            <CategoryPage
+              collections={filteredCollections}
+              canDelete={collections.length > 1}
+              search={searchText}
+              editingId={editingCollectionId}
+              headingRef={categoryHeadingRef}
+              createButtonRef={createButtonRef}
+              editTriggerRef={editTriggerRef}
+              onSearch={setSearchText}
+              onClearSearch={() => {
+                setSearchText("");
+                categoryHeadingRef.current?.focus({ preventScroll: true });
+              }}
+              onCreate={() => setShowCreateForm(true)}
+              onOpen={handleSelectCollection}
+              onDelete={handleDeleteCollection}
+              onEdit={(collection) => {
+                setEditingCollectionId(collection.id);
+                setCollectionNameDraft(null);
+                setIsEditing(true);
+              }}
+            />
+          ) : (
+            <WheelPage
+              name={activeCollection?.name ?? ""}
+              onBack={handleBackToHome}
+            >
+              <WheelStage
+                canvasRef={canvasRef}
+                buttonRef={wheelButtonRef}
+                enabledCount={enabledCount}
+                isSpinning={isSpinning}
+                onSpin={spinWheel}
+              />
+              <section
+                className="inline-item-editor"
+                aria-label="แก้ไขรายการใต้วงล้อ"
+              >
+                <WheelItemEditor
+                  currentItems={currentItems}
+                  isSpinning={isSpinning}
+                  draggingId={draggingId}
+                  dragRef={dragRef}
+                  setDraggingId={setDraggingId}
+                  nameDrafts={nameDrafts}
+                  setNameDrafts={setNameDrafts}
+                  getItemColor={getItemColor}
+                  handleRenameItem={handleRenameItem}
+                  handleMoveItem={handleMoveItem}
+                  handleToggleItem={handleToggleItem}
+                  handleDeleteItem={handleDeleteItem}
+                  inlineHeadingRef={inlineHeadingRef}
+                  isEditing={isEditing}
+                  enabledCount={enabledCount}
+                  newItemText={newItemText}
+                  setNewItemText={setNewItemText}
+                  handleAddItem={handleAddItem}
+                />
+              </section>
+            </WheelPage>
+          )}
+          {storageMessage !== "บันทึกในเครื่องนี้แล้ว" &&
+            storageMessage !== "บันทึกอัตโนมัติในเบราว์เซอร์นี้" && (
+              <p role="status" className="storage-status">
+                {storageMessage}
+              </p>
+            )}
+        </div>
+      </div>
+      {showCreateForm && (
+        <CategoryDialog
+          mode="create"
+          open={showCreateForm}
+          name={newCollectionName}
+          icon={newCollectionIcon}
+          headingRef={createHeadingRef}
+          returnFocusRef={createButtonRef}
+          onNameChange={setNewCollectionName}
+          onIconChange={setNewCollectionIcon}
+          onClose={() => {
+            setShowCreateForm(false);
+            setNewCollectionName("");
+            setNewCollectionIcon("general");
+          }}
+          onSubmit={handleCreateCollection}
+        />
+      )}
+      {isEditing && editingCollection && (
+        <CategoryDialog
+          mode="edit"
+          open={isEditing}
+          name={collectionNameDraft ?? editingCollection.name}
+          icon={editingCollection.icon ?? "general"}
+          headingRef={editorHeadingRef}
+          returnFocusRef={editTriggerRef}
+          disabled={isSpinning}
+          invalid={collectionNameDraft !== null && !collectionNameDraft.trim()}
+          onNameChange={handleRenameCollection}
+          onNameBlur={() => setCollectionNameDraft(null)}
+          onClose={() => setIsEditing(false)}
+          onIconChange={(icon) =>
+            setCollections((previous) =>
+              previous.map((collection) =>
+                collection.id === editingCollectionId
+                  ? { ...collection, icon }
+                  : collection,
+              ),
+            )
+          }
+          onSubmit={(event) => {
+            event.preventDefault();
+            setIsEditing(false);
+          }}
+        />
+      )}
+      {winner && activeCollection && (
+        <WinnerDialog
+          isResultDialogOpen={isResultDialogOpen}
+          setIsResultDialogOpen={setIsResultDialogOpen}
+          winner={winner}
+          winnerItem={winnerItem}
+          activeCollection={activeCollection}
+          spinWheel={spinWheel}
+          returnFocusRef={wheelButtonRef}
+        />
+      )}
+    </main>
+  );
 }

@@ -5,8 +5,11 @@ export interface WheelItem {
     enabled?: boolean;
 }
 
+export type CollectionIcon = "food" | "travel" | "games" | "movies" | "fitness" | "general";
+
 export interface WheelCollection {
     id: string;
     name: string;
+    icon?: CollectionIcon;
     items: WheelItem[];
 }
