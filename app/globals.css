@@ -141,14 +141,30 @@
 .primary-pill:hover { filter: brightness(1.05); }
 .surface-panel { background: var(--card); border: 1px solid #edf3fc; border-radius: 24px; padding: 22px; }
 .create-form { margin-top: 18px; }
+.kanta-app.create-dialog { min-height: 0; max-height: 90dvh; max-width: min(500px, calc(100vw - 24px)); overflow-y: auto; padding: 0; gap: 0; background: #fff; color: #111; border: 1px solid #d4d4d4; border-radius: 20px; box-shadow: 0 16px 48px #00000018; }
+.create-dialog .create-dialog-header { padding: 20px 52px 18px 20px; text-align: left; gap: 8px; }
+.create-dialog-header [data-slot="dialog-title"] { font-size: 20px; font-weight: 600; }
+.create-dialog-header [data-slot="dialog-description"] { font-size: 16px; line-height: 1.6; color: #737373; }
+.create-dialog .create-form { margin-top: 0; }
+.create-dialog-fields { padding: 0 20px 20px; }
+.kanta-app.create-dialog .create-dialog-fields label { font-size: 16px; font-weight: 500; margin-bottom: 8px; }
+.kanta-app.create-dialog input { min-height: 44px; padding-inline: 12px; border: 1px solid #e5e5e5; border-radius: 12px; background: #fff; color: #111; font-size: 16px; }
+.kanta-app.create-dialog input:focus-visible { outline: none; border-color: #a3a3a3; box-shadow: 0 0 0 3px #d4d4d4; }
+.create-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 18px 20px; border-top: 1px solid #eee; background: #fafafa; }
+.kanta-app.create-dialog .create-dialog-actions button { min-height: 40px; border-radius: 12px; font-size: 16px; box-shadow: none; }
+.kanta-app.create-dialog .create-dialog-actions button[type="button"] { background: white; border-color: #e5e5e5; color: #111; }
+.kanta-app.create-dialog .create-dialog-submit { background: #0a0a0a; color: #fff; font-weight: 600; }
+.kanta-app.create-dialog .create-dialog-submit:hover { background: #262626; }
 .create-form label, .add-item-form label { display: block; margin-bottom: 10px; font-size: 14px; font-weight: 600; }
 .input-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .kanta-app input { min-height: 46px; border-radius: 999px; font-size: 16px; background: var(--muted); border-color: transparent; box-shadow: none; padding-inline: 17px; }
 .folder-toolbar { display: flex; align-items: center; gap: 16px; margin: 24px 0; }
-.search-field { display: flex; align-items: center; flex: 1; min-width: 0; gap: 8px; background: var(--card); border-radius: 999px; padding: 0 16px; border: 1px solid #e4edfa; color: #6581a2; }
-.search-field input { background: transparent; padding-left: 3px; border-radius: 0; }
-.folder-count { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; background: #0069ae; color: white; font-size: 14px; }
-.folder-count b { font-size: 12px; background: #ffffff30; border-radius: 999px; padding: 1px 7px; }
+.search-field { display: flex; align-items: center; flex: 1; min-width: 0; gap: 6px; background: var(--card); border-radius: 999px; padding: 0 12px; border: 1px solid #e4edfa; color: #6581a2; }
+.search-field > svg { width: 14px; height: 14px; }
+.kanta-app .search-field input { flex: 1; width: 0; min-width: 0; height: 40px; min-height: 40px; font-size: 14px; background: transparent; padding: 0 2px; border-radius: 0; }
+.clear-search { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; min-height: 36px; margin-right: -8px; border-radius: 999px; color: inherit; cursor: pointer; }
+.clear-search:hover { background: var(--muted); }
+.clear-search:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .section-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 700; margin-bottom: 14px; }
 .section-label > span { font-weight: 400; color: var(--muted-foreground); font-size: 12px; }
 .folder-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
@@ -268,6 +284,13 @@
 .item-text small { display: block; color: var(--muted-foreground); font-size: 12px; margin-top: 4px; }
 .selection-warning { padding: 12px 16px; border-radius: 14px; background: var(--secondary); color: var(--secondary-foreground); font-size: 13px; margin-bottom: 14px; }
 .editor-item-list { display: flex; flex-direction: column; gap: 8px; }
+.inline-item-editor { margin-top: 24px; padding-top: 8px; border-top: 1px solid var(--border); }
+@media (max-width: 700px) {
+  .inline-item-editor .option-main { flex-wrap: wrap; gap: 4px; }
+  .inline-item-editor .option-main .item-text { order: -1; flex-basis: 100%; }
+  .kanta-app .inline-item-editor .option-main .item-text input { font-size: 16px; background: var(--muted); padding-inline: 12px; }
+  .inline-item-editor .option-main .switch-control { margin-left: auto; }
+}
 .editor-item { display: flex; align-items: center; min-width: 0; gap: 13px; padding: 10px 12px 10px 18px; background: var(--card); border-radius: 13px; border: 1px solid #eef3fd; }
 .item-number { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; color: #173d60; font-size: 12px; }
 .item-text { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
@@ -303,9 +326,9 @@
   .folder-card-actions { flex-wrap: nowrap; gap: 8px; }
   .folder-card-actions .open-folder { flex: 1 1 0; }
   .add-folder-card { min-height: 140px; padding: 16px; }
-  .folder-count { font-size: 12px; padding: 9px 12px; }
   .folder-toolbar { flex-wrap: wrap; gap: 12px; margin: 20px 0; }
   .search-field { flex-basis: 100%; }
+  .kanta-app .search-field input { font-size: 16px; }
   .kanta-tip { padding: 16px; gap: 10px; }
   .tip-mascot { width: 48px; }
   .local-badge { display: none; }
@@ -330,6 +353,41 @@
 @media (prefers-reduced-motion: reduce) {
   .kanta-app *, .kanta-app *::before, .kanta-app *::after { transition: none !important; animation: none !important; }
 }
+
+.kanta-app.create-dialog, .kanta-app.editor-dialog {
+  --primary: #5089ce;
+  --primary-foreground: #fff;
+  --secondary: #e8f1ff;
+  --secondary-foreground: #35659c;
+  --muted: #edf4ff;
+  --muted-foreground: #6681a2;
+  --foreground: #274b75;
+  --border: #dce8f7;
+  --input: #d5e3f5;
+  --ring: #a5c6ef;
+  background: #fcfdff;
+  color: var(--foreground);
+  border: 1px solid #d5e3f5;
+  border-radius: 20px;
+}
+.kanta-app.create-dialog { width: min(500px, calc(100vw - 24px)); min-width: 0; }
+.create-dialog-header [data-slot="dialog-description"], .editor-dialog [data-slot="dialog-description"] { color: #6681a2; }
+.kanta-app.create-dialog input, .kanta-app.editor-dialog input { background: #fff; color: #274b75; border: 1px solid #d5e3f5; border-radius: 12px; font-size: 16px; min-height: 44px; }
+.kanta-app.create-dialog input:focus-visible, .kanta-app.editor-dialog input:focus-visible { border-color: #8eb7e9; box-shadow: 0 0 0 3px #dceafd; }
+.create-dialog-actions, .editor-dialog-actions { background: #f0f6ff; border-top: 1px solid #e0eaf7; }
+.kanta-app.create-dialog .create-dialog-submit, .kanta-app.editor-dialog .editor-done { color: #fff; background: #598fd1; box-shadow: none; border-radius: 12px; }
+.kanta-app.create-dialog .create-dialog-submit:hover, .kanta-app.editor-dialog .editor-done:hover { background: #437dbf; }
+.kanta-app.create-dialog .create-dialog-actions button[type="button"], .editor-dialog-actions button:first-child { background: #fff; color: #456b99; border: 1px solid #d5e3f5; }
+.kanta-app.editor-dialog { padding: 20px; }
+.editor-dialog [data-slot="dialog-header"] { text-align: left; gap: 8px; }
+.editor-dialog [data-slot="dialog-title"] { font-size: 20px; font-weight: 600; }
+.editor-dialog [data-slot="dialog-description"] { font-size: 14px; line-height: 1.6; }
+.kanta-app.editor-dialog .surface-panel { padding: 0; border: 0; border-radius: 0; background: transparent; }
+.editor-dialog .editor-settings { margin-top: 20px; }
+.editor-dialog .editor-color-actions button { border-radius: 12px; }
+.editor-dialog .editor-item { border-color: #e0eaf7; background: #f5f9ff; }
+.editor-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin: 20px -20px -20px; padding: 18px 20px; }
+.kanta-app.editor-dialog .editor-dialog-actions button { width: auto; margin: 0; min-height: 40px; border-radius: 12px; }
 
 @layer base {
   * {

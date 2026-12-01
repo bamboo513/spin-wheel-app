@@ -9,8 +9,8 @@ const thaiFont = Noto_Sans_Thai({
 });
 
 export const metadata: Metadata = {
-  title: "Kanta (คันตะ) · วงล้อช่วยเลือก",
-  description: "รวมตัวเลือกที่ชอบ แล้วให้คันตะช่วยหมุนตัดสินใจ เรื่องกิน เรื่องเที่ยว และเรื่องเล็ก ๆ ในทุกวัน",
+  title: "Kanta วงล้อมรณะ",
+  description: "รวมตัวเลือกที่ชอบ แล้วให้คันตะช่วยหมุนตัดสินใจในทุกวัน",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

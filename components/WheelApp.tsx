@@ -5,17 +5,12 @@ import { WheelCollection, WheelItem } from "@/types/wheel";
 import {
     Plus,
     Trash2,
-    RotateCw,
-    FolderPlus,
     Sparkles,
-    Shuffle,
-    Palette,
     ArrowLeft,
     ChevronRight,
     Search,
-    FolderOpen,
+    X,
     PencilLine,
-    Check,
     Sun,
     Moon,
     Utensils,
@@ -132,6 +127,8 @@ export default function WheelApp() {
     const [newCollectionName, setNewCollectionName] = useState<string>("");
     const [newItemText, setNewItemText] = useState<string>("");
     const [isEditing, setIsEditing] = useState(false);
+    const [editingCollectionId, setEditingCollectionId] = useState<string | null>(null);
+    const editTriggerRef = useRef<HTMLButtonElement | null>(null);
     const [searchText, setSearchText] = useState("");
     const [showCreateForm, setShowCreateForm] = useState(false);
     const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
@@ -142,10 +139,11 @@ export default function WheelApp() {
     const [isLoaded, setIsLoaded] = useState(false);
     const [storageMessage, setStorageMessage] = useState("กำลังโหลดข้อมูลที่บันทึกไว้…");
     const [deletedEntries, setDeletedEntries] = useState<DeletedEntry[]>([]);
-    const homeInputRef = useRef<HTMLInputElement | null>(null);
-    const searchInputRef = useRef<HTMLInputElement | null>(null);
+    const createHeadingRef = useRef<HTMLHeadingElement | null>(null);
+    const createButtonRef = useRef<HTMLButtonElement | null>(null);
+    const categoryHeadingRef = useRef<HTMLHeadingElement | null>(null);
     const wheelButtonRef = useRef<HTMLButtonElement | null>(null);
-    const editButtonRef = useRef<HTMLButtonElement | null>(null);
+    const inlineHeadingRef = useRef<HTMLHeadingElement | null>(null);
     const undoButtonRef = useRef<HTMLButtonElement | null>(null);
     const lastDeletedEntry = deletedEntries.at(-1);
 
@@ -189,6 +187,7 @@ export default function WheelApp() {
     const currentRotationRef = useRef(0);
     const animationFrameRef = useRef<number | null>(null);
     const activeCollection = collections.find((col) => col.id === activeCollectionId);
+    const editingCollection = collections.find((col) => col.id === editingCollectionId);
     const segments = getWheelSegments(currentItems);
     const enabledCount = segments.length;
 
@@ -204,15 +203,13 @@ export default function WheelApp() {
     }, [theme]);
     useEffect(() => {
         if (!isLoaded) return;
-        if (activeCollectionId && isEditing) editorHeadingRef.current?.focus({ preventScroll: true });
-        else if (activeCollectionId) {
-            const target = wheelButtonRef.current?.disabled ? editButtonRef.current : wheelButtonRef.current;
+        if (activeCollectionId) {
+            const target = wheelButtonRef.current?.disabled ? inlineHeadingRef.current : wheelButtonRef.current;
             target?.focus({ preventScroll: true });
         }
-        else if (showCreateForm) homeInputRef.current?.focus();
-        else searchInputRef.current?.focus({ preventScroll: true });
-        if (!showCreateForm && typeof window !== "undefined") window.scrollTo(0, 0);
-    }, [activeCollectionId, isLoaded, isEditing, showCreateForm]);
+        else categoryHeadingRef.current?.focus({ preventScroll: true });
+        if (typeof window !== "undefined") window.scrollTo(0, 0);
+    }, [activeCollectionId, isLoaded]);
     useEffect(() => {
         if (lastDeletedEntry) undoButtonRef.current?.focus();
     }, [lastDeletedEntry]);
@@ -267,7 +264,7 @@ export default function WheelApp() {
         setDeletedEntries((entries) => entries.slice(0, -1));
         if (isEditing) editorHeadingRef.current?.focus();
         else if (activeCollectionId) wheelButtonRef.current?.focus();
-        else searchInputRef.current?.focus();
+        else categoryHeadingRef.current?.focus();
     };
     const getItemColor = (item: WheelItem, index: number) => item.color || PASTEL_RAINBOW_COLORS[index % PASTEL_RAINBOW_COLORS.length];
     const updateItems = (items: WheelItem[]) => {
@@ -289,10 +286,10 @@ export default function WheelApp() {
         setWinnerItem(null);
     };
     const handleRenameCollection = (name: string) => {
-        if (!activeCollectionId || animationFrameRef.current !== null) return;
+        if (!editingCollectionId || animationFrameRef.current !== null) return;
         setCollectionNameDraft(name);
         if (!name.trim()) return;
-        setCollections((previous) => previous.map((col) => col.id === activeCollectionId ? { ...col, name: name.trim() } : col));
+        setCollections((previous) => previous.map((col) => col.id === editingCollectionId ? { ...col, name: name.trim() } : col));
     };
     const handleMoveItem = (id: string, targetId: string) => {
         if (animationFrameRef.current !== null || id === targetId) return;
@@ -304,22 +301,6 @@ export default function WheelApp() {
         reordered.splice(to, 0, item);
         updateItems(reordered);
     };
-    const handleRandomizeColors = () => {
-        if (animationFrameRef.current !== null || !activeCollectionId) return;
-        const colors: string[] = [];
-        const items = currentItems.map((item, index) => {
-            const available = PASTEL_RAINBOW_COLORS.filter((color) => color !== colors[index - 1] && (index !== currentItems.length - 1 || color !== colors[0]));
-            const color = available[Math.floor(Math.random() * available.length)];
-            colors.push(color);
-            return { ...item, color };
-        });
-        updateItems(items);
-    };
-    const handleResetRainbowOrder = () => {
-        if (animationFrameRef.current !== null || !activeCollectionId) return;
-        updateItems(currentItems.map((item, index) => ({ ...item, color: PASTEL_RAINBOW_COLORS[index % PASTEL_RAINBOW_COLORS.length] })));
-    };
-
     const drawWheel = useCallback((rotation = 0, isDark = false) => {
         const canvas = canvasRef.current;
         const ctx = canvas?.getContext("2d");
@@ -449,12 +430,6 @@ export default function WheelApp() {
         setShowCreateForm(false);
         setIsEditing(true);
     };
-    const handleOpenEditor = () => {
-        cancelSpin();
-        setIsSpinning(false);
-        setIsResultDialogOpen(false);
-        setIsEditing(true);
-    };
 const handleToggleTheme = () => {
         try {
             localStorage.setItem("wheel-theme", theme === "light" ? "dark" : "light");
@@ -474,109 +449,8 @@ const handleToggleTheme = () => {
                         </div>
                     ));
 
-    if (!isLoaded) {
-        return <main className="kanta-loading" aria-busy="true"><KantaMascot className="size-20" /><p role="status">กำลังโหลดหมวดหมู่…</p></main>;
-    }
-
-    return (
-        <main className="kanta-app">
-            <div className="app-shell">
-                <header className="app-header">
-                    <a className="brand" href="#" onClick={(e) => { e.preventDefault(); handleBackToHome(); }} aria-label="Kanta กลับหน้าหมวดหมู่">
-                        <KantaMascot className="brand-mascot" />
-                        <span>Kanta<Sparkles className="size-3.5 text-amber-400" /></span>
-                    </a>
-                    <div className="header-actions">
-                        <Button variant="ghost" size="icon" className="theme-button" onClick={handleToggleTheme} aria-label={theme === "light" ? "ใช้ธีมมืด" : "ใช้ธีมสว่าง"}>
-                            {theme === "light" ? <Sun className="size-5" /> : <Moon className="size-5" />}
-                        </Button>
-                    </div>
-                </header>
-
-                <div className={cn("app-content", activeCollectionId && "workspace-content")}>
-                    {!isEditing && undoNotice}
-
-                    {!activeCollectionId ? (
-                        <section className="folder-page">
-
-                            {showCreateForm && (
-                                <form id="create-collection" onSubmit={handleCreateCollection} className="create-form surface-panel">
-                                    <label htmlFor="collection-name">ตั้งชื่อหมวดหมู่ใหม่</label>
-                                    <div className="input-row"><Input ref={homeInputRef} id="collection-name" placeholder="เช่น กินอะไรดี?, ที่เที่ยววันหยุด" value={newCollectionName} onChange={(e) => setNewCollectionName(e.target.value)} required /><Button type="submit" className="primary-pill"><FolderPlus className="size-4" /> สร้างหมวดหมู่</Button></div>
-                                </form>
-                            )}
-
-                            <div className="folder-toolbar">
-                                <div className="search-field"><Search className="size-4" /><label htmlFor="folder-search" className="sr-only">ค้นหาหมวดหมู่</label><Input ref={searchInputRef} id="folder-search" placeholder="ค้นหาหมวดหมู่หรือตัวเลือก…" value={searchText} onChange={(e) => setSearchText(e.target.value)} /></div>
-                                <span className="folder-count"><FolderOpen className="size-4" /> ทั้งหมด <b>{collections.length}</b></span>
-                            </div>
-                            <h2 className="section-label">หมวดหมู่ของคุณ <span>{filteredCollections.length} หมวดหมู่</span></h2>
-                            <div className="folder-grid">
-                                {filteredCollections.map((col) => {
-                                    const iconIndex = collections.findIndex((entry) => entry.id === col.id) % collectionIcons.length;
-                                    const Icon = collectionIcons[iconIndex];
-                                    return (
-                                        <article key={col.id} className={`folder-card card-tone-${iconIndex}`}>
-                                            <div className="folder-card-top"><span className="folder-icon"><Icon className="size-5" /></span><span className="count-badge">{col.items.length} รายการ</span></div>
-                                            <h3 title={col.name}>{col.name}</h3>
-                                            <div className="item-preview">{col.items.slice(0, 3).map((item) => <span key={item.id}>{item.text}</span>)}</div>
-                                            <div className="folder-card-actions">
-                                                <button type="button" onClick={() => handleSelectCollection(col)} aria-label={`เปิดหมวดหมู่ ${col.name}`} className="open-folder">หมุนเลย <ChevronRight className="size-4" /></button>
-                                                <Menu.Root>
-                                                    <Menu.Trigger aria-label={`เมนูหมวดหมู่ ${col.name}`} className="folder-menu-trigger"><MoreVertical className="size-5" /></Menu.Trigger>
-                                                    <Menu.Portal>
-                                                        <Menu.Positioner side="bottom" align="end" sideOffset={6} className="folder-menu-positioner">
-                                                            <Menu.Popup className="folder-menu-popup">
-                                                                <Menu.Item className="folder-menu-item" onClick={() => { handleSelectCollection(col); setIsEditing(true); }}><PencilLine className="size-4" /> แก้ไข</Menu.Item>
-                                                                <Menu.Item className="folder-menu-item folder-menu-delete" disabled={collections.length <= 1} aria-label={`ลบหมวดหมู่ ${col.name}`} onClick={() => handleDeleteCollection(col.id)}><Trash2 className="size-4" /> ลบ</Menu.Item>
-                                                            </Menu.Popup>
-                                                        </Menu.Positioner>
-                                                    </Menu.Portal>
-                                                </Menu.Root>
-                                            </div>
-                                        </article>
-                                    );
-                                })}
-                                <button type="button" className="add-folder-card" onClick={() => setShowCreateForm(true)}><span><Plus className="size-6" /></span><strong>เพิ่มหมวดหมู่ใหม่</strong><small>สร้างตัวเลือกในแบบของคุณ</small></button>
-                            </div>
-                            {filteredCollections.length === 0 && <p role="status" className="empty-search">ไม่พบหมวดหมู่ ลองค้นหาด้วยคำอื่น หรือสร้างหมวดหมู่ใหม่</p>}
-                            <aside className="kanta-tip"><KantaMascot className="tip-mascot" /><div><strong>เลือกไม่ถูกใช่ไหม? คันตะช่วยได้! ✨</strong><p>รวมตัวเลือกที่ชอบไว้ในหมวดหมู่ แล้วให้วงล้อช่วยตัดสินใจในวันที่คิดไม่ออก</p></div></aside>
-                        </section>
-                    ) : (
-                        <section className="wheel-page">
-                            <div className="wheel-page-heading"><Button variant="secondary" size="icon" onClick={handleBackToHome} aria-label="กลับหน้าหมวดหมู่"><ArrowLeft className="size-4" /></Button><div><h1>{activeCollection?.name} <Sparkles className="size-4 text-amber-400" /></h1><p>เปิด {enabledCount} จาก {currentItems.length} รายการ · โอกาสเท่ากัน</p></div><Button variant="ghost" className="change-folder" onClick={handleBackToHome}>เปลี่ยน <ChevronRight className="size-3.5" /></Button></div>
-                            <div className="wheel-stage">
-                                <div className="wheel-pointer" aria-hidden="true"><span /></div>
-                                <button ref={wheelButtonRef} type="button" disabled={isSpinning || enabledCount === 0} aria-label="คลิกที่วงล้อเพื่อเริ่มหมุน" onClick={spinWheel} className={cn("wheel-canvas-button", isSpinning && "is-spinning")}>
-                                    <canvas ref={canvasRef} width={440} height={440} aria-hidden="true" />
-                                    {enabledCount > 0 && <KantaMascot className="wheel-center-mascot" />}
-                                </button>
-                            </div>
-                            <p role="status" className="wheel-hint">{enabledCount === 0 ? "เปิดอย่างน้อย 1 ตัวเลือกในหน้าแก้ไขเพื่อเริ่มหมุน" : isSpinning ? "คันตะกำลังเลือกให้… รอลุ้นได้เลย!" : "แตะที่วงล้อ หรือกดปุ่มด้านล่างเพื่อเริ่มหมุน"}</p>
-                            <div className="result-card"><KantaMascot className="result-mascot" /><div><span className="soft-badge"><Sparkles className="size-3" /> {winner ? "ผลการสุ่มล่าสุด" : "ให้คันตะช่วยเลือก"}</span><h2>{winner || "คำตอบดี ๆ รออยู่!"}</h2><p>{winner ? "ลองตัวเลือกนี้ดู แล้วค่อยกลับมาหมุนด้วยกันใหม่นะ" : "ไม่ว่าจะเรื่องกิน เรื่องเที่ยว หรือเรื่องเล็ก ๆ ในทุกวัน"}</p></div></div>
-                            <div className="wheel-controls"><Button ref={editButtonRef} variant="secondary" onClick={handleOpenEditor} disabled={isSpinning}><PencilLine className="size-4" /> แก้ไขรายการ</Button><Button className="primary-pill" onClick={spinWheel} disabled={isSpinning || enabledCount === 0}><RotateCw className={cn("size-4", isSpinning && "animate-spin")} />{isSpinning ? "กำลังหมุน..." : winner ? "หมุนอีกครั้ง" : "หมุนวงล้อ"}</Button></div>
-                            <details className="wheel-options"><summary>ดูตัวเลือกทั้งหมด ({currentItems.length})</summary><div>{currentItems.map((item, index) => <span key={item.id}><i style={{ backgroundColor: getItemColor(item, index) }} />{item.text}{item.enabled === false ? " · พักไว้" : ""}</span>)}</div></details>
-                        </section>
-                    )}
-                    {storageMessage !== "บันทึกในเครื่องนี้แล้ว" && storageMessage !== "บันทึกอัตโนมัติในเบราว์เซอร์นี้" && (
-                        <p role="status" className="storage-status">{storageMessage}</p>
-                    )}
-                </div>
-
-            </div>
-            {isEditing && activeCollection && (
-                <Dialog open={isEditing} onOpenChange={setIsEditing}>
-                    <DialogContent className="kanta-app editor-dialog" finalFocus={editButtonRef}>
-                        <section className="editor-page">
-                            {undoNotice}
-                            <DialogHeader className="pr-8"><DialogTitle ref={editorHeadingRef} tabIndex={-1}>แก้ไขหมวดหมู่และรายการ</DialogTitle><DialogDescription>แก้ชื่อ เพิ่มรายการ เปิด–ปิด หรือลากเรียงลำดับ บันทึกอัตโนมัติ</DialogDescription></DialogHeader>
-                            <div className="surface-panel editor-settings">
-                                <label htmlFor="edit-collection-name" className="section-label">ชื่อหมวดหมู่</label>
-                                <Input id="edit-collection-name" value={collectionNameDraft ?? activeCollection?.name ?? ""} onChange={(e) => handleRenameCollection(e.target.value)} onBlur={() => setCollectionNameDraft(null)} disabled={isSpinning} aria-invalid={collectionNameDraft !== null && !collectionNameDraft.trim()} aria-describedby="collection-name-help" />
-                                <p id="collection-name-help" className="helper-text mt-2" role={collectionNameDraft !== null && !collectionNameDraft.trim() ? "alert" : undefined}>{collectionNameDraft !== null && !collectionNameDraft.trim() ? "ชื่อต้องไม่ว่าง ระบบจะใช้ชื่อที่บันทึกไว้ล่าสุด" : "แก้ชื่อได้ทันที บันทึกอัตโนมัติ"}</p>
-                                <div className="editor-color-actions"><Button variant="secondary" onClick={handleRandomizeColors} disabled={isSpinning}><Shuffle className="size-4" /> สุ่มสี</Button><Button variant="secondary" onClick={handleResetRainbowOrder} disabled={isSpinning}><Palette className="size-4" /> ใช้โทนฟ้า</Button></div>
-                            </div>
-                            <div className="editor-list-heading"><h2>รายการในวงล้อ <span className="count-badge">{currentItems.length} รายการ</span></h2></div>
+    const itemEditor = (<>
+                            <div className="editor-list-heading"><h2 ref={!isEditing ? inlineHeadingRef : undefined} tabIndex={-1}>รายการในวงล้อ <span className="count-badge">{currentItems.length} รายการ</span></h2></div>
                             <p id="item-help" className="sr-only">เปิดใช้งาน {enabledCount} จาก {currentItems.length} ตัวเลือก · ปิดตัวเลือกเพื่อพักไว้โดยไม่ต้องลบ</p>
                             <p id="reorder-help" className="sr-only">แก้ชื่อได้ในช่องข้อความ · ลากที่จุดจับเพื่อเรียงลำดับ หรือโฟกัสจุดจับแล้วกดลูกศรขึ้น–ลง</p>
                             {enabledCount === 0 && <p role="status" className="selection-warning">เปิดอย่างน้อย 1 ตัวเลือกเพื่อหมุนวงล้อ</p>}
@@ -601,9 +475,127 @@ const handleToggleTheme = () => {
                                     );
                                 })}
                             </div>
-                            <form onSubmit={handleAddItem} className="surface-panel add-item-form"><label htmlFor="item-text">เพิ่มตัวเลือกใหม่</label><div className="input-row"><Input id="item-text" placeholder="พิมพ์ชื่อรายการใหม่…" value={newItemText} onChange={(e) => setNewItemText(e.target.value)} required /><Button type="submit" aria-label="เพิ่มตัวเลือก" className="add-item-button"><Plus className="size-5" /><span className="sr-only">เพิ่ม</span></Button></div></form>
-                            <Button className="primary-pill editor-done" onClick={() => setIsEditing(false)}><Check className="size-5" /> เสร็จสิ้น</Button>
+                            <form onSubmit={handleAddItem} className="surface-panel add-item-form"><label htmlFor="item-text">เพิ่มตัวเลือกใหม่</label><div className="input-row"><Input disabled={isSpinning} id="item-text" placeholder="พิมพ์ชื่อรายการใหม่…" value={newItemText} onChange={(e) => setNewItemText(e.target.value)} required /><Button type="submit" disabled={isSpinning} aria-label="เพิ่มตัวเลือก" className="add-item-button"><Plus className="size-5" /><span className="sr-only">เพิ่ม</span></Button></div></form>
+    </>);
+
+    if (!isLoaded) {
+        return <main className="kanta-loading" aria-busy="true"><KantaMascot className="size-20" /><p role="status">กำลังโหลด…</p></main>;
+    }
+
+    return (
+        <main className="kanta-app">
+            <div className="app-shell">
+                <header className="app-header">
+                    <a className="brand" href="#" onClick={(e) => { e.preventDefault(); handleBackToHome(); }} aria-label="Kanta กลับหน้าหมวดหมู่">
+                        <KantaMascot className="brand-mascot" />
+                        <span>Kanta</span>
+                    </a>
+                    <div className="header-actions">
+                        <Button variant="ghost" size="icon" className="theme-button" onClick={handleToggleTheme} aria-label={theme === "light" ? "ใช้ธีมมืด" : "ใช้ธีมสว่าง"}>
+                            {theme === "light" ? <Sun className="size-5" /> : <Moon className="size-5" />}
+                        </Button>
+                    </div>
+                </header>
+
+                <div className={cn("app-content", activeCollectionId && "workspace-content")}>
+                    {!isEditing && undoNotice}
+
+                    {!activeCollectionId ? (
+                        <section className="folder-page">
+                            <div className="folder-toolbar">
+                                <div className="search-field">
+                                    <Search className="size-4 shrink-0" aria-hidden="true" />
+                                    <label htmlFor="folder-search" className="sr-only">ค้นหาหมวดหมู่</label>
+                                    <Input id="folder-search" placeholder="ค้นหาหมวดหมู่หรือตัวเลือก…" value={searchText} onChange={(e) => setSearchText(e.target.value)} />
+                                    {searchText.length > 0 && <button type="button" className="clear-search" aria-label="ล้างคำค้น" onClick={() => { setSearchText(""); categoryHeadingRef.current?.focus({ preventScroll: true }); }}><X className="size-4" aria-hidden="true" /></button>}
+                                </div>
+                            </div>
+                            <h2 ref={categoryHeadingRef} tabIndex={-1} className="section-label outline-none" aria-live="polite" aria-atomic="true">{searchText.trim() ? `พบ ${filteredCollections.length} หมวดหมู่` : <>หมวดหมู่ของคุณ <span>{filteredCollections.length} หมวดหมู่</span></>}</h2>
+                            <div className="folder-grid">
+                                {filteredCollections.map((col) => {
+                                    const iconIndex = collections.findIndex((entry) => entry.id === col.id) % collectionIcons.length;
+                                    const Icon = collectionIcons[iconIndex];
+                                    return (
+                                        <article key={col.id} className={`folder-card card-tone-${iconIndex}`}>
+                                            <div className="folder-card-top"><span className="folder-icon"><Icon className="size-5" /></span><span className="count-badge">{col.items.length} รายการ</span></div>
+                                            <h3 title={col.name}>{col.name}</h3>
+                                            <div className="item-preview">{col.items.slice(0, 3).map((item) => <span key={item.id}>{item.text}</span>)}</div>
+                                            <div className="folder-card-actions">
+                                                <button type="button" onClick={() => handleSelectCollection(col)} aria-label={`เปิดหมวดหมู่ ${col.name}`} className="open-folder">หมุนเลย <ChevronRight className="size-4" /></button>
+                                                <Menu.Root>
+                                                    <Menu.Trigger ref={editingCollectionId === col.id ? editTriggerRef : undefined} aria-label={`เมนูหมวดหมู่ ${col.name}`} className="folder-menu-trigger"><MoreVertical className="size-5" /></Menu.Trigger>
+                                                    <Menu.Portal>
+                                                        <Menu.Positioner side="bottom" align="end" sideOffset={6} className="folder-menu-positioner">
+                                                            <Menu.Popup className="folder-menu-popup">
+                                                                <Menu.Item aria-label={`แก้ไขหมวดหมู่ ${col.name}`} className="folder-menu-item" onClick={() => { setEditingCollectionId(col.id); setCollectionNameDraft(null); setIsEditing(true); }}><PencilLine className="size-4" /> แก้ไข</Menu.Item>
+                                                                <Menu.Item className="folder-menu-item folder-menu-delete" disabled={collections.length <= 1} aria-label={`ลบหมวดหมู่ ${col.name}`} onClick={() => handleDeleteCollection(col.id)}><Trash2 className="size-4" /> ลบ</Menu.Item>
+                                                            </Menu.Popup>
+                                                        </Menu.Positioner>
+                                                    </Menu.Portal>
+                                                </Menu.Root>
+                                            </div>
+                                        </article>
+                                    );
+                                })}
+                                <button ref={createButtonRef} type="button" className="add-folder-card" onClick={() => setShowCreateForm(true)}><span><Plus className="size-6" /></span><strong>เพิ่มหมวดหมู่ใหม่</strong></button>
+                            </div>
+                            {filteredCollections.length === 0 && <p role="status" className="empty-search">ไม่พบหมวดหมู่ ลองค้นหาด้วยคำอื่น หรือสร้างหมวดหมู่ใหม่</p>}
                         </section>
+                    ) : (
+                        <section className="wheel-page">
+                            <div className="wheel-page-heading"><Button variant="secondary" size="icon" onClick={handleBackToHome} aria-label="กลับหน้าหมวดหมู่"><ArrowLeft className="size-4" /></Button><div><h1>{activeCollection?.name} <Sparkles className="size-4 text-amber-400" /></h1></div></div>
+                            <div className="wheel-stage">
+                                <div className="wheel-pointer" aria-hidden="true"><span /></div>
+                                <button ref={wheelButtonRef} type="button" disabled={isSpinning || enabledCount === 0} aria-label="คลิกที่วงล้อเพื่อเริ่มหมุน" onClick={spinWheel} className={cn("wheel-canvas-button", isSpinning && "is-spinning")}>
+                                    <canvas ref={canvasRef} width={440} height={440} aria-hidden="true" />
+                                    {enabledCount > 0 && <KantaMascot className="wheel-center-mascot" />}
+                                </button>
+                            </div>
+                            <p role="status" className="wheel-hint">{enabledCount === 0 ? "เปิดอย่างน้อย 1 ตัวเลือกในหน้าแก้ไขเพื่อเริ่มหมุน" : isSpinning ? "คันตะกำลังเลือกให้… รอลุ้นได้เลย!" : "แตะที่วงล้อ หรือกดปุ่มด้านล่างเพื่อเริ่มหมุน"}</p>
+                            <section className="inline-item-editor" aria-label="แก้ไขรายการใต้วงล้อ">{itemEditor}</section>
+                        </section>
+                    )}
+                    {storageMessage !== "บันทึกในเครื่องนี้แล้ว" && storageMessage !== "บันทึกอัตโนมัติในเบราว์เซอร์นี้" && (
+                        <p role="status" className="storage-status">{storageMessage}</p>
+                    )}
+                </div>
+
+            </div>
+            {showCreateForm && (
+                <Dialog open={showCreateForm} onOpenChange={(open) => { setShowCreateForm(open); if (!open) setNewCollectionName(""); }}>
+                    <DialogContent className="kanta-app create-dialog" initialFocus={createHeadingRef} finalFocus={createButtonRef}>
+                        <DialogHeader className="create-dialog-header">
+                            <DialogTitle ref={createHeadingRef} tabIndex={-1}>เพิ่มหมวดหมู่ใหม่</DialogTitle>
+                            <DialogDescription>ตั้งชื่อหมวดหมู่ แล้วเพิ่มตัวเลือกที่ต้องการสุ่มได้เลย</DialogDescription>
+                        </DialogHeader>
+                        <form id="create-collection" onSubmit={handleCreateCollection} className="create-form">
+                            <div className="create-dialog-fields">
+                                <label htmlFor="collection-name">ตั้งชื่อหมวดหมู่ใหม่</label>
+                                <Input id="collection-name" placeholder="เช่น กินอะไรดี?, ที่เที่ยววันหยุด" value={newCollectionName} onChange={(e) => setNewCollectionName(e.target.value)} required />
+                            </div>
+                            <div className="create-dialog-actions">
+                                <Button type="button" variant="outline" onClick={() => { setShowCreateForm(false); setNewCollectionName(""); }}>ยกเลิก</Button>
+                                <Button type="submit" className="create-dialog-submit" disabled={!newCollectionName.trim()}>สร้างหมวดหมู่</Button>
+                            </div>
+                        </form>
+                    </DialogContent>
+                </Dialog>
+            )}
+            {isEditing && editingCollection && (
+                <Dialog open={isEditing} onOpenChange={setIsEditing}>
+                    <DialogContent className="kanta-app create-dialog" initialFocus={editorHeadingRef} finalFocus={editTriggerRef}>
+                        <DialogHeader className="create-dialog-header"><DialogTitle ref={editorHeadingRef} tabIndex={-1}>แก้ไขหมวดหมู่</DialogTitle><DialogDescription>แก้ไขชื่อหมวดหมู่ ระบบบันทึกให้อัตโนมัติ</DialogDescription></DialogHeader>
+                        <form className="create-form" onSubmit={(event) => { event.preventDefault(); setIsEditing(false); }}>
+                            <div className="create-dialog-fields">
+                                <label htmlFor="edit-collection-name">ชื่อหมวดหมู่</label>
+                                <Input id="edit-collection-name" value={collectionNameDraft ?? editingCollection.name} onChange={(e) => handleRenameCollection(e.target.value)} onBlur={() => setCollectionNameDraft(null)} disabled={isSpinning} aria-invalid={collectionNameDraft !== null && !collectionNameDraft.trim()} aria-describedby="collection-name-help" />
+                                <p id="collection-name-help" className="helper-text mt-2" role={collectionNameDraft !== null && !collectionNameDraft.trim() ? "alert" : undefined}>{collectionNameDraft !== null && !collectionNameDraft.trim() ? "ชื่อต้องไม่ว่าง ระบบจะใช้ชื่อที่บันทึกไว้ล่าสุด" : "แก้ชื่อได้ทันที บันทึกอัตโนมัติ"}</p>
+                            </div>
+                            <div className="create-dialog-actions">
+                                <Button type="button" variant="outline" onClick={() => setIsEditing(false)}>ปิด</Button>
+                                <Button type="submit" className="create-dialog-submit">เสร็จสิ้น</Button>
+                            </div>
+                        </form>
                     </DialogContent>
                 </Dialog>
             )}

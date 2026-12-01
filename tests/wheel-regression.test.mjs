@@ -102,12 +102,15 @@ function mount({ storage = new Map(), storageError = false, writeError = false, 
         return typeof node === 'object' && node ? text(node.props?.children) : String(node ?? '');
     }
     function button(label) { return find(n => n.type === 'Button' && text(n.props.children).includes(label)); }
+    function spinButton() { return find(n => n.type === 'button' && n.props['aria-label'] === 'คลิกที่วงล้อเพื่อเริ่มหมุน'); }
+    let selectedName;
     function select(name) {
+        selectedName = name;
         find(n => n.type === 'button' && n.props['aria-label'] === `เปิดหมวดหมู่ ${name}`).onClick();
         render();
     }
-    function edit() { button('แก้ไขรายการ').onClick(); render(); }
-    function wheel() { button('เสร็จสิ้น').onClick(); render(); }
+    function edit() { home(); find(n => n.props?.['aria-label'] === `แก้ไขหมวดหมู่ ${selectedName}`).onClick(); render(); }
+    function wheel() { const dialog = nodes(tree).find(n => n.type === 'Dialog'); if (dialog) dialog.props.onOpenChange(false); render(); }
     function home() { find(n => n.type === 'a' && n.props['aria-label'] === 'Kanta กลับหน้าหมวดหมู่').onClick({ preventDefault() {} }); render(); }
     function create() { find(n => n.type === 'button' && text(n).includes('เพิ่มหมวดหมู่ใหม่')).onClick(); render(); }
     function finish() {
@@ -117,7 +120,7 @@ function mount({ storage = new Map(), storageError = false, writeError = false, 
         render();
     }
     render();
-    return { render, find, button, select, edit, wheel, home, create, finish, frames, text: () => text(tree),
+    return { render, find, button, spinButton, select, edit, wheel, home, create, finish, frames, text: () => text(tree),
         unmount: () => cleanups.forEach(fn => fn?.()) };
 }
 
@@ -135,15 +138,15 @@ test('new collection immediately gets its own two initial choices', () => {
     assert.match(app.text(), /ตัวเลือกที่ 2/);
     assert.doesNotMatch(app.text(), /ส้มตำปูปลาร้า/);
     app.wheel();
-    assert.equal(app.button('หมุนวงล้อ').disabled, false);
+    assert.equal(app.spinButton().disabled, false);
 });
 
 test('spin reports the sector under the top pointer and supports immediate replay', () => {
     const app = mount();
     app.select('มื้อนี้กินอะไรดี?');
-    app.button('หมุนวงล้อ').onClick();
+    app.spinButton().onClick();
     app.render();
-    assert.equal(app.button('แก้ไขรายการ').disabled, true);
+    assert.equal(app.find(n => n.type === 'Input' && n.props.id === 'item-text').disabled, true);
     app.finish();
     const dialog = app.find(n => n.type === 'WinnerDialog');
     assert.equal(dialog.isResultDialogOpen, true);
@@ -160,7 +163,7 @@ test('spin reports the sector under the top pointer and supports immediate repla
 test('leaving mid-spin cancels old frames before selecting another collection', () => {
     const app = mount();
     app.select('มื้อนี้กินอะไรดี?');
-    app.button('หมุนวงล้อ').onClick();
+    app.spinButton().onClick();
     app.render();
     assert.equal(app.frames.size, 1);
     app.home();
@@ -168,8 +171,8 @@ test('leaving mid-spin cancels old frames before selecting another collection', 
     app.select('กิจกรรมวันหยุด');
     app.finish();
     assert.match(app.text(), /อ่านหนังสือสไตล์มินิมอล/);
-    assert.equal(app.button('หมุนวงล้อ').disabled, false);
-    app.button('หมุนวงล้อ').onClick();
+    assert.equal(app.spinButton().disabled, false);
+    app.spinButton().onClick();
     app.unmount();
     assert.equal(app.frames.size, 0, 'Unmount also cancels pending animation');
 });
@@ -181,20 +184,17 @@ const savedData = [{ id: 'saved', name: 'หมวดหมู่ที่บั
     { id: 'c', text: 'ตัวเลือก C', color: '#ff0000' },
 ] }];
 
-test('reload restores saved data and persists additions, colors, deletion and undo', () => {
+test('reload restores saved data and persists additions, deletion and undo', () => {
     const storage = new Map([[storageKey, JSON.stringify(savedData)]]);
     const app = mount({ storage });
     assert.doesNotMatch(app.text(), /มื้อนี้กินอะไรดี/);
     app.select('หมวดหมู่ที่บันทึก');
     assert.match(app.text(), /ตัวเลือก A/);
-    app.edit();
     app.find(n => n.type === 'Input' && n.props.id === 'item-text').onChange({ target: { value: 'ตัวเลือก D' } });
     app.render();
     app.find(n => n.type === 'form').onSubmit({ preventDefault() {} });
     app.render();
     assert.equal(JSON.parse(storage.get(storageKey))[0].items.length, 4);
-    app.button('ใช้โทนฟ้า').onClick();
-    app.render();
     const beforeDelete = JSON.parse(storage.get(storageKey));
     app.find(n => n.props?.['aria-label'] === 'ลบตัวเลือก ตัวเลือก B').onClick();
     app.render();
@@ -216,7 +216,6 @@ test('collection deletion can be undone without losing other edits or order', ()
     app.render();
     assert.equal(JSON.parse(storage.get(storageKey)).length, 1);
     app.select('กิจกรรมวันหยุด');
-    app.edit();
     app.find(n => n.type === 'Input' && n.props.id === 'item-text').onChange({ target: { value: 'กิจกรรมใหม่' } });
     app.render();
     app.find(n => n.type === 'form').onSubmit({ preventDefault() {} });
@@ -233,13 +232,12 @@ test('multiple item deletions undo in reverse order and are locked while spinnin
     const storage = new Map();
     const app = mount({ storage });
     app.select('มื้อนี้กินอะไรดี?');
-    app.edit();
     for (const name of ['ข้าวมันไก่', 'ก๋วยเตี๋ยวเรือ']) {
         app.find(n => n.props?.['aria-label'] === `ลบตัวเลือก ${name}`).onClick();
         app.render();
     }
     app.wheel();
-    app.button('หมุนวงล้อ').onClick();
+    app.spinButton().onClick();
     app.render();
     assert.equal(app.button('เลิกทำ').disabled, true);
     app.button('เลิกทำ').onClick();
@@ -261,8 +259,7 @@ test('corrupt saved data is preserved until the next edit and app remains usable
         assert.match(app.text(), /อ่านข้อมูลเดิมไม่ได้/);
         assert.equal(storage.get(storageKey), invalid);
         app.select('มื้อนี้กินอะไรดี?');
-        app.edit();
-        app.button('ใช้โทนฟ้า').onClick();
+            app.find(n => n.props?.['aria-label'] === 'เปิดใช้งาน ส้มตำปูปลาร้า').onClick();
         app.render();
         assert.equal(JSON.parse(storage.get(storageKey)).length, 2);
         assert.doesNotMatch(app.text(), /บันทึกในเครื่องนี้แล้ว/);
@@ -273,12 +270,11 @@ test('unavailable or full storage shows a warning without breaking the wheel', (
     for (const options of [{ storageError: true }, { writeError: true }]) {
         const app = mount(options);
         app.select('มื้อนี้กินอะไรดี?');
-        app.edit();
-        app.button('ใช้โทนฟ้า').onClick();
+            app.find(n => n.props?.['aria-label'] === 'เปิดใช้งาน ส้มตำปูปลาร้า').onClick();
         app.render();
         assert.match(app.text(), /บันทึกไม่สำเร็จ/);
         app.wheel();
-        app.button('หมุนวงล้อ').onClick();
+        app.spinButton().onClick();
         app.finish();
         assert.equal(app.find(n => n.type === 'WinnerDialog').isResultDialogOpen, true);
     }
@@ -306,27 +302,38 @@ test('folder search matches both collection names and items and recovers from no
         app.render();
     };
     search('ก๋วยเตี๋ยว');
+    assert.match(app.text(), /พบ 1 หมวดหมู่/);
     assert.match(app.text(), /มื้อนี้กินอะไรดี/);
     assert.doesNotMatch(app.text(), /กิจกรรมวันหยุด/);
     search('ไม่มีหมวดหมู่นี้');
+    assert.match(app.text(), /พบ 0 หมวดหมู่/);
     assert.match(app.text(), /ไม่พบหมวดหมู่/);
-    search('');
+    app.find(n => n.type === 'button' && n.props['aria-label'] === 'ล้างคำค้น').onClick();
+    app.render();
+    assert.equal(app.find(n => n.type === 'Input' && n.props.id === 'folder-search').value, '');
+    assert.match(app.text(), /หมวดหมู่ของคุณ/);
+    assert.match(app.text(), /มื้อนี้กินอะไรดี/);
+    assert.match(app.text(), /กิจกรรมวันหยุด/);
+    assert.doesNotMatch(app.text(), /พบ 0 หมวดหมู่/);
+    search('   ');
+    assert.match(app.text(), /หมวดหมู่ของคุณ/);
+    assert.doesNotMatch(app.text(), /ไม่พบหมวดหมู่/);
+    app.find(n => n.type === 'button' && n.props['aria-label'] === 'ล้างคำค้น').onClick();
+    app.render();
     app.select('กิจกรรมวันหยุด');
-    assert.equal(app.button('หมุนวงล้อ').disabled, false);
+    assert.equal(app.spinButton().disabled, false);
 });
 
-test('separate editor returns to the wheel with updated options and rejects spinning from the editor', () => {
+test('inline editor updates options before spinning', () => {
     const app = mount();
     app.select('มื้อนี้กินอะไรดี?');
-    app.edit();
-    assert.match(app.text(), /แก้ไขหมวดหมู่และรายการ/);
     app.find(n => n.type === 'Input' && n.props.id === 'item-text').onChange({ target: { value: 'ตัวเลือกใหม่จาก editor' } });
     app.render();
     app.find(n => n.type === 'form').onSubmit({ preventDefault() {} });
     app.render();
     app.wheel();
     assert.match(app.text(), /ตัวเลือกใหม่จาก editor/);
-    app.button('หมุนวงล้อ').onClick();
+    app.spinButton().onClick();
     app.finish();
     assert.equal(app.find(n => n.type === 'WinnerDialog').isResultDialogOpen, true);
 });
@@ -334,21 +341,19 @@ test('separate editor returns to the wheel with updated options and rejects spin
 test('all choices may be paused; spin is blocked until at least one is re-enabled', () => {
     const app = mount({ storage: new Map([[storageKey, JSON.stringify(savedData)]]) });
     app.select('หมวดหมู่ที่บันทึก');
-    app.edit();
     for (const name of ['ตัวเลือก A', 'ตัวเลือก B', 'ตัวเลือก C']) {
         app.find(n => n.props?.['aria-label'] === `เปิดใช้งาน ${name}`).onClick();
         app.render();
     }
     app.wheel();
-    assert.equal(app.button('หมุนวงล้อ').disabled, true);
-    app.button('หมุนวงล้อ').onClick();
+    assert.equal(app.spinButton().disabled, true);
+    app.spinButton().onClick();
     assert.equal(app.frames.size, 0);
     assert.match(app.text(), /เปิดอย่างน้อย 1 ตัวเลือก/);
-    app.edit();
     app.find(n => n.props?.['aria-label'] === 'เปิดใช้งาน ตัวเลือก B').onClick();
     app.render();
     app.wheel();
-    app.button('หมุนวงล้อ').onClick();
+    app.spinButton().onClick();
     app.finish();
     assert.equal(app.find(n => n.type === 'WinnerDialog').winner, 'ตัวเลือก B');
 });
@@ -358,14 +363,12 @@ test('simple list saves switches and ignores previously saved weights after relo
     const storage = new Map([[storageKey, JSON.stringify(data)]]);
     const app = mount({ storage });
     app.select('หมวดหมู่ที่บันทึก');
-    app.edit();
     assert.doesNotMatch(app.text(), /%/);
     assert.doesNotMatch(app.text(), /น้ำหนัก/);
     app.find(n => n.props?.['aria-label'] === 'เปิดใช้งาน ตัวเลือก A').onClick();
     app.render();
     const reload = mount({ storage });
     reload.select('หมวดหมู่ที่บันทึก');
-    reload.edit();
     assert.equal(reload.find(n => n.props?.['aria-label'] === 'เปิดใช้งาน ตัวเลือก A')['aria-checked'], false);
     assert.doesNotMatch(reload.text(), /%/);
     assert.equal(reload.find(n => n.props?.role === 'list').role, 'list');
@@ -375,7 +378,6 @@ test('renaming and keyboard reordering autosave and survive reload', () => {
     const storage = new Map([[storageKey, JSON.stringify(savedData)]]);
     const app = mount({ storage });
     app.select('หมวดหมู่ที่บันทึก');
-    app.edit();
     app.find(n => n.type === 'Input' && n.props['aria-label'] === 'แก้ไขชื่อรายการ 1').onChange({ target: { value: 'ชื่อใหม่' } });
     app.render();
     assert.equal(JSON.parse(storage.get(storageKey))[0].items[0].text, 'ชื่อใหม่');
@@ -391,7 +393,6 @@ test('renaming and keyboard reordering autosave and survive reload', () => {
     assert.equal(input().value, 'ชื่อใหม่');
     const reload = mount({ storage });
     reload.select('หมวดหมู่ที่บันทึก');
-    reload.edit();
     assert.equal(reload.find(n => n.type === 'Input' && n.props['aria-label'] === 'แก้ไขชื่อรายการ 2').value, 'ชื่อใหม่');
     assert.doesNotMatch(reload.text(), /%/);
 });
@@ -400,7 +401,6 @@ test('pointer drag reorders on release and cancellation preserves the list', () 
     const storage = new Map([[storageKey, JSON.stringify(savedData)]]);
     const app = mount({ storage, hitItemId: 'c' });
     app.select('หมวดหมู่ที่บันทึก');
-    app.edit();
     const target = { focus() {}, setPointerCapture() {}, closest: () => ({ contains: () => true }) };
     const handle = () => app.find(n => n.props?.['aria-label'] === 'เรียงลำดับ ตัวเลือก A');
     handle().onPointerDown({ button: 0, pointerId: 1, preventDefault() {}, currentTarget: target });
@@ -422,6 +422,14 @@ test('collection rename autosaves, rejects blank names and survives reload', () 
     const app = mount({ storage });
     app.select('หมวดหมู่ที่บันทึก');
     app.edit();
+    const dialog = app.find(n => n.type === 'DialogContent');
+    assert.equal(dialog.className, 'kanta-app create-dialog');
+    assert.match(app.text(), /หมวดหมู่ของคุณ/);
+    assert.doesNotMatch(app.text(), /แตะที่วงล้อ/);
+    const descendants = (node) => Array.isArray(node) ? node.flatMap(descendants) : node && typeof node === 'object' ? [node, ...descendants(node.props?.children)] : [];
+    const dialogFields = descendants(dialog.children).filter(n => n.type === 'Input');
+    assert.equal(dialogFields.length, 1);
+    assert.equal(dialogFields[0].props.id, 'edit-collection-name');
     const input = () => app.find(n => n.type === 'Input' && n.props.id === 'edit-collection-name');
     input().onChange({ target: { value: '  ชื่อหมวดหมู่ใหม่  ' } });
     app.render();
@@ -433,10 +441,35 @@ test('collection rename autosaves, rejects blank names and survives reload', () 
     input().onBlur();
     app.render();
     assert.equal(input().value, 'ชื่อหมวดหมู่ใหม่');
+    app.wheel();
+    assert.match(app.text(), /หมวดหมู่ของคุณ/);
+    assert.doesNotMatch(app.text(), /แตะที่วงล้อ/);
+    assert.equal(app.find(n => n.type === 'button' && n.props['aria-label'] === 'เปิดหมวดหมู่ ชื่อหมวดหมู่ใหม่').type, 'button');
     const reload = mount({ storage });
     reload.select('ชื่อหมวดหมู่ใหม่');
     reload.edit();
     assert.equal(reload.find(n => n.type === 'Input' && n.props.id === 'edit-collection-name').value, 'ชื่อหมวดหมู่ใหม่');
     assert.equal(JSON.parse(storage.get(storageKey))[0].items.length, 3);
+});
+
+test('wheel page edits items inline without opening a dialog and locks inputs during a spin', () => {
+    const storage = new Map([[storageKey, JSON.stringify(savedData)]]);
+    const app = mount({ storage });
+    app.select('หมวดหมู่ที่บันทึก');
+    assert.equal(app.find(n => n.type === 'section' && n.props['aria-label'] === 'แก้ไขรายการใต้วงล้อ')['aria-label'], 'แก้ไขรายการใต้วงล้อ');
+    app.find(n => n.type === 'Input' && n.props['aria-label'] === 'แก้ไขชื่อรายการ 1').onChange({ target: { value: 'แก้ไขจากใต้วงล้อ' } });
+    app.render();
+    app.find(n => n.type === 'Input' && n.props.id === 'item-text').onChange({ target: { value: 'เพิ่มจากใต้วงล้อ' } });
+    app.render();
+    app.find(n => n.type === 'form').onSubmit({ preventDefault() {} });
+    app.render();
+    assert.equal(JSON.parse(storage.get(storageKey))[0].items[0].text, 'แก้ไขจากใต้วงล้อ');
+    assert.equal(JSON.parse(storage.get(storageKey))[0].items.at(-1).text, 'เพิ่มจากใต้วงล้อ');
+    app.spinButton().onClick();
+    app.render();
+    assert.equal(app.find(n => n.type === 'Input' && n.props.id === 'item-text').disabled, true);
+    assert.equal(app.find(n => n.type === 'Input' && n.props['aria-label'] === 'แก้ไขชื่อรายการ 1').disabled, true);
+    app.finish();
+    assert.equal(app.find(n => n.type === 'Input' && n.props.id === 'item-text').disabled, false);
 });
 
