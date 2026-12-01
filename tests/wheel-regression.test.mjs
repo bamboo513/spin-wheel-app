@@ -109,7 +109,7 @@ function mount({ storage = new Map(), storageError = false, writeError = false, 
     function edit() { button('แก้ไขรายการ').onClick(); render(); }
     function wheel() { button('เสร็จสิ้น').onClick(); render(); }
     function home() { find(n => n.type === 'a' && n.props['aria-label'] === 'Kanta กลับหน้าหมวดหมู่').onClick({ preventDefault() {} }); render(); }
-    function create() { button('สร้างหมวดหมู่').onClick(); render(); }
+    function create() { find(n => n.type === 'button' && text(n).includes('เพิ่มหมวดหมู่ใหม่')).onClick(); render(); }
     function finish() {
         const callbacks = [...frames.values()];
         frames.clear();

@@ -498,10 +498,6 @@ const handleToggleTheme = () => {
 
                     {!activeCollectionId ? (
                         <section className="folder-page">
-                            <div className="welcome-banner">
-                                <div className="welcome-copy"><KantaMascot className="welcome-mascot" /><div><p className="eyebrow">YOUR LITTLE DECISION HELPER</p><h1>วันนี้เลือกอะไรดี? <span>✨</span></h1><p>เรื่องเลือกยาก… ให้คันตะช่วยหมุน</p></div></div>
-                                <Button className="primary-pill" onClick={() => setShowCreateForm(!showCreateForm)} aria-expanded={showCreateForm} aria-controls="create-collection"><Plus className="size-4" /> สร้างหมวดหมู่</Button>
-                            </div>
 
                             {showCreateForm && (
                                 <form id="create-collection" onSubmit={handleCreateCollection} className="create-form surface-panel">
@@ -581,8 +577,8 @@ const handleToggleTheme = () => {
                                 <div className="editor-color-actions"><Button variant="secondary" onClick={handleRandomizeColors} disabled={isSpinning}><Shuffle className="size-4" /> สุ่มสี</Button><Button variant="secondary" onClick={handleResetRainbowOrder} disabled={isSpinning}><Palette className="size-4" /> ใช้โทนฟ้า</Button></div>
                             </div>
                             <div className="editor-list-heading"><h2>รายการในวงล้อ <span className="count-badge">{currentItems.length} รายการ</span></h2></div>
-                            <p id="item-help" className="helper-text">เปิดใช้งาน {enabledCount} จาก {currentItems.length} ตัวเลือก · ปิดตัวเลือกเพื่อพักไว้โดยไม่ต้องลบ</p>
-                            <p id="reorder-help" className="helper-text">แก้ชื่อได้ในช่องข้อความ · ลากที่จุดจับเพื่อเรียงลำดับ หรือโฟกัสจุดจับแล้วกดลูกศรขึ้น–ลง</p>
+                            <p id="item-help" className="sr-only">เปิดใช้งาน {enabledCount} จาก {currentItems.length} ตัวเลือก · ปิดตัวเลือกเพื่อพักไว้โดยไม่ต้องลบ</p>
+                            <p id="reorder-help" className="sr-only">แก้ชื่อได้ในช่องข้อความ · ลากที่จุดจับเพื่อเรียงลำดับ หรือโฟกัสจุดจับแล้วกดลูกศรขึ้น–ลง</p>
                             {enabledCount === 0 && <p role="status" className="selection-warning">เปิดอย่างน้อย 1 ตัวเลือกเพื่อหมุนวงล้อ</p>}
                             <div className="editor-item-list" role="list" aria-describedby="item-help">
                                 {currentItems.map((item, idx) => {
