@@ -16,6 +16,7 @@ import WheelPage from "@/components/wheel/WheelPage";
 import WheelStage from "@/components/wheel/WheelStage";
 import WheelItemEditor from "@/components/wheel/WheelItemEditor";
 import UndoNotice from "@/components/wheel/UndoNotice";
+import DeleteConfirmationDialog from "@/components/wheel/DeleteConfirmationDialog";
 import { COLLECTION_ICONS } from "@/components/wheel/category-icons";
 import {
   DEFAULT_COLLECTIONS,
@@ -32,6 +33,10 @@ import { getWheelSegments, getWinnerAtRotation } from "@/lib/wheel";
 type DeletedEntry =
   | { type: "collection"; value: WheelCollection; index: number }
   | { type: "item"; value: WheelItem; collectionId: string; index: number };
+
+type PendingDelete =
+  | { type: "collection"; id: string; name: string }
+  | { type: "item"; id: string; name: string; collectionId: string };
 
 // Theme External Store ป้องกัน Hydration Mismatch
 const themeListeners = new Set<() => void>();
@@ -99,6 +104,10 @@ export default function WheelApp() {
     "กำลังโหลดข้อมูลที่บันทึกไว้…",
   );
   const [deletedEntries, setDeletedEntries] = useState<DeletedEntry[]>([]);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
+    null,
+  );
+  const deleteCancelRef = useRef<HTMLButtonElement | null>(null);
   const createHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const createButtonRef = useRef<HTMLButtonElement | null>(null);
   const categoryHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -197,6 +206,7 @@ export default function WheelApp() {
   }, [lastDeletedEntry]);
 
   const handleSelectCollection = (collection: WheelCollection) => {
+    setPendingDelete(null);
     cancelSpin();
     setIsSpinning(false);
     setIsResultDialogOpen(false);
@@ -211,6 +221,7 @@ export default function WheelApp() {
     currentRotationRef.current = 0;
   };
   const handleBackToHome = () => {
+    setPendingDelete(null);
     cancelSpin();
     setIsSpinning(false);
     setIsResultDialogOpen(false);
@@ -220,7 +231,7 @@ export default function WheelApp() {
     setWinnerItem(null);
   };
   const handleDeleteCollection = (id: string) => {
-    if (collections.length <= 1) return;
+    if (collections.length <= 1 || animationFrameRef.current !== null) return;
     const index = collections.findIndex((col) => col.id === id);
     if (index < 0) return;
     setDeletedEntries((entries) => [
@@ -338,7 +349,8 @@ export default function WheelApp() {
       animationFrameRef.current !== null ||
       !activeCollectionId ||
       !currentItems.some((item) => item.enabled !== false) ||
-      isEditing
+      isEditing ||
+      pendingDelete !== null
     )
       return;
     setIsSpinning(true);
@@ -380,7 +392,14 @@ export default function WheelApp() {
       }
     };
     animationFrameRef.current = requestAnimationFrame(animateSpin);
-  }, [activeCollectionId, currentItems, drawWheel, theme, isEditing]);
+  }, [
+    activeCollectionId,
+    currentItems,
+    drawWheel,
+    theme,
+    isEditing,
+    pendingDelete,
+  ]);
 
   const handleAddItem = (e: React.FormEvent) => {
     e.preventDefault();
@@ -450,6 +469,36 @@ export default function WheelApp() {
     handleSelectCollection(collection);
     setShowCreateForm(false);
   };
+  const requestDeleteCollection = (id: string) => {
+    if (collections.length <= 1 || animationFrameRef.current !== null) return;
+    const collection = collections.find((entry) => entry.id === id);
+    if (collection)
+      setPendingDelete({ type: "collection", id, name: collection.name });
+  };
+  const requestDeleteItem = (id: string) => {
+    if (
+      !activeCollectionId ||
+      currentItems.length <= 2 ||
+      animationFrameRef.current !== null
+    )
+      return;
+    const item = currentItems.find((entry) => entry.id === id);
+    if (item)
+      setPendingDelete({
+        type: "item",
+        id,
+        name: item.text,
+        collectionId: activeCollectionId,
+      });
+  };
+  const confirmDelete = () => {
+    if (!pendingDelete) return;
+    if (pendingDelete.type === "collection")
+      handleDeleteCollection(pendingDelete.id);
+    else if (pendingDelete.collectionId === activeCollectionId)
+      handleDeleteItem(pendingDelete.id);
+    setPendingDelete(null);
+  };
   const handleToggleTheme = () => {
     try {
       localStorage.setItem("wheel-theme", theme === "light" ? "dark" : "light");
@@ -513,7 +562,7 @@ export default function WheelApp() {
               }}
               onCreate={() => setShowCreateForm(true)}
               onOpen={handleSelectCollection}
-              onDelete={handleDeleteCollection}
+              onDelete={requestDeleteCollection}
               onEdit={(collection) => {
                 setEditingCollectionId(collection.id);
                 setCollectionNameDraft(null);
@@ -548,7 +597,7 @@ export default function WheelApp() {
                   handleRenameItem={handleRenameItem}
                   handleMoveItem={handleMoveItem}
                   handleToggleItem={handleToggleItem}
-                  handleDeleteItem={handleDeleteItem}
+                  handleDeleteItem={requestDeleteItem}
                   inlineHeadingRef={inlineHeadingRef}
                   isEditing={isEditing}
                   enabledCount={enabledCount}
@@ -611,6 +660,18 @@ export default function WheelApp() {
             event.preventDefault();
             setIsEditing(false);
           }}
+        />
+      )}
+      {pendingDelete && (
+        <DeleteConfirmationDialog
+          kind={pendingDelete.type}
+          name={pendingDelete.name}
+          cancelRef={deleteCancelRef}
+          returnFocusRef={
+            activeCollectionId ? inlineHeadingRef : categoryHeadingRef
+          }
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={confirmDelete}
         />
       )}
       {winner && activeCollection && (

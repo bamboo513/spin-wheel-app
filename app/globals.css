@@ -271,11 +271,43 @@
   padding: 22px;
 }
 
-.collection-icon-picker { min-width: 0; margin-top: 20px; }
-.kanta-app .category-type-trigger { width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; gap: 10px; border: 1px solid #d5e3f5; border-radius: 12px; background: #fff; color: #274b75; font-size: 16px; cursor: pointer; }
-.category-type-icon { color: #80b7e8; flex-shrink: 0; }
-.category-type-popup { background: #fcfdff; color: #274b75; --accent: #e8f1ff; --accent-foreground: #274b75; }
-.category-type-popup [data-slot="select-item"] { min-height: 40px; padding-inline: 12px 32px; font-size: 16px; cursor: pointer; }
+.collection-icon-picker {
+  min-width: 0;
+  margin-top: 20px;
+}
+
+.kanta-app .category-type-trigger {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  gap: 10px;
+  border: 1px solid #d5e3f5;
+  border-radius: 12px;
+  background: #fff;
+  color: #274b75;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.category-type-icon {
+  color: #80b7e8;
+  flex-shrink: 0;
+}
+
+.category-type-popup {
+  background: #fcfdff;
+  color: #274b75;
+  --accent: #e8f1ff;
+  --accent-foreground: #274b75;
+}
+
+.category-type-popup [data-slot="select-item"] {
+  min-height: 40px;
+  padding-inline: 12px 32px;
+  font-size: 16px;
+  cursor: pointer;
+}
 
 .create-form {
   margin-top: 18px;
@@ -1701,6 +1733,67 @@
   margin: 0;
   min-height: 40px;
   border-radius: 12px;
+}
+
+.delete-confirm-dialog {
+  max-width: min(420px, calc(100vw - 24px));
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: #fcfdff;
+  color: #274b75;
+  border-radius: 20px;
+}
+
+.delete-confirm-dialog [data-slot="alert-dialog-title"],
+.delete-confirm-dialog [data-slot="alert-dialog-description"] {
+  overflow-wrap: anywhere;
+}
+
+.delete-confirm-dialog [data-slot="alert-dialog-description"] {
+  color: #6681a2;
+  line-height: 1.7;
+}
+
+.delete-confirm-dialog [data-slot="alert-dialog-footer"] {
+  background: #f0f6ff;
+}
+
+.delete-confirm-dialog button {
+  min-height: 44px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.kanta-app .delete-success-alert {
+  min-width: 0;
+  margin-bottom: 18px;
+  padding: 16px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 6px 12px;
+  border: 1px solid #d5e3f5;
+  border-radius: 16px;
+  background: #f0f6ff;
+  color: #274b75;
+}
+
+.delete-success-alert [data-slot="alert-description"] {
+  color: #456b99;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.delete-success-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.delete-success-actions small {
+  flex: 1;
+  min-width: 120px;
 }
 
 @layer base {

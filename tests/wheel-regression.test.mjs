@@ -120,6 +120,7 @@ function mount({ storage = new Map(), storageError = false, writeError = false, 
         return typeof node === 'object' && node ? text(node.props?.children) : String(node ?? '');
     }
     function button(label) { return find(n => n.type === 'Button' && text(n.props.children).includes(label)); }
+    function confirmDelete() { find(n => n.type === 'AlertDialogAction').onClick(); render(); }
     function spinButton() { return find(n => n.type === 'button' && n.props['aria-label'] === 'คลิกที่วงล้อเพื่อเริ่มหมุน'); }
     let selectedName;
     function select(name) {
@@ -138,7 +139,7 @@ function mount({ storage = new Map(), storageError = false, writeError = false, 
         render();
     }
     render();
-    return { render, find, button, spinButton, select, edit, wheel, home, create, finish, frames, text: () => text(tree),
+    return { render, find, button, confirmDelete, has: predicate => nodes(tree).some(predicate), spinButton, select, edit, wheel, home, create, finish, frames, text: () => text(tree),
         unmount: () => cleanups.forEach(fn => fn?.()) };
 }
 
@@ -194,6 +195,7 @@ test('legacy category icons stay stable after deletion and icon edits autosave t
     assert.deepEqual(JSON.parse(storage.get(storageKey)).map(c => c.icon), ['food', 'travel']);
     app.find(n => n.props?.['aria-label'] === 'ลบหมวดหมู่ หมวดแรก').onClick();
     app.render();
+    app.confirmDelete();
     assert.equal(app.find(n => n.props?.['aria-label'] === 'ไอคอนท่องเที่ยว').role, 'img');
     app.find(n => n.props?.['aria-label'] === 'แก้ไขหมวดหมู่ หมวดสอง').onClick();
     app.render();
@@ -252,6 +254,69 @@ const savedData = [{ id: 'saved', name: 'หมวดหมู่ที่บั
     { id: 'c', text: 'ตัวเลือก C', color: '#ff0000' },
 ] }];
 
+test('category deletion requires confirmation and reports success with a shadcn Alert', () => {
+    const storage = new Map();
+    const app = mount({ storage });
+    const before = storage.get(storageKey);
+    const requestDelete = () => {
+        app.find(n => n.props?.['aria-label'] === 'ลบหมวดหมู่ มื้อนี้กินอะไรดี?').onClick();
+        app.render();
+    };
+    requestDelete();
+    assert.equal(app.find(n => n.type === 'AlertDialog').open, true);
+    assert.match(app.text(), /ยืนยันการลบหมวดหมู่/);
+    assert.equal(storage.get(storageKey), before);
+    assert.equal(app.has(n => n.type === 'Alert'), false);
+    app.find(n => n.type === 'AlertDialogCancel').onClick();
+    app.render();
+    assert.equal(app.has(n => n.type === 'AlertDialog'), false);
+    assert.equal(storage.get(storageKey), before);
+    requestDelete();
+    app.confirmDelete();
+    assert.equal(JSON.parse(storage.get(storageKey)).length, 1);
+    assert.equal(app.find(n => n.type === 'Alert').role, 'status');
+    assert.match(app.text(), /ลบเรียบร้อยแล้ว/);
+    assert.equal(app.has(n => n.type === 'AlertDialog'), false);
+    app.button('เลิกทำ').onClick();
+    app.render();
+    assert.equal(JSON.parse(storage.get(storageKey)).length, 2);
+    assert.equal(app.has(n => n.type === 'Alert'), false);
+});
+
+test('item deletion can be canceled, blocks spinning during confirmation and preserves the minimum choices', () => {
+    const storage = new Map([[storageKey, JSON.stringify(savedData)]]);
+    const app = mount({ storage });
+    app.select('หมวดหมู่ที่บันทึก');
+    const requestDelete = () => {
+        app.find(n => n.props?.['aria-label'] === 'ลบตัวเลือก ตัวเลือก A').onClick();
+        app.render();
+    };
+    const before = storage.get(storageKey);
+    requestDelete();
+    assert.match(app.text(), /ยืนยันการลบรายการ/);
+    app.spinButton().onClick();
+    assert.equal(app.frames.size, 0);
+    assert.equal(storage.get(storageKey), before);
+    app.find(n => n.type === 'AlertDialog').onOpenChange(false);
+    app.render();
+    assert.equal(storage.get(storageKey), before);
+    requestDelete();
+    app.confirmDelete();
+    assert.equal(JSON.parse(storage.get(storageKey))[0].items.length, 2);
+    assert.equal(app.find(n => n.type === 'Alert').role, 'status');
+    const blockedDelete = app.find(n => n.props?.['aria-label'] === 'ลบตัวเลือก ตัวเลือก B');
+    assert.equal(blockedDelete.disabled, true);
+    blockedDelete.onClick();
+    app.render();
+    assert.equal(app.has(n => n.type === 'AlertDialog'), false);
+    const reload = mount({ storage });
+    reload.select('หมวดหมู่ที่บันทึก');
+    assert.doesNotMatch(reload.text(), /ตัวเลือก A/);
+    app.button('เลิกทำ').onClick();
+    app.render();
+    assert.equal(JSON.parse(storage.get(storageKey))[0].items.length, 3);
+});
+
 test('reload restores saved data and persists additions, deletion and undo', () => {
     const storage = new Map([[storageKey, JSON.stringify(savedData)]]);
     const app = mount({ storage });
@@ -266,6 +331,7 @@ test('reload restores saved data and persists additions, deletion and undo', () 
     const beforeDelete = JSON.parse(storage.get(storageKey));
     app.find(n => n.props?.['aria-label'] === 'ลบตัวเลือก ตัวเลือก B').onClick();
     app.render();
+    app.confirmDelete();
     assert.equal(JSON.parse(storage.get(storageKey))[0].items.length, 3);
     app.button('เลิกทำ').onClick();
     app.render();
@@ -282,6 +348,7 @@ test('collection deletion can be undone without losing other edits or order', ()
     const app = mount({ storage });
     app.find(n => n.props?.['aria-label'] === 'ลบหมวดหมู่ มื้อนี้กินอะไรดี?').onClick();
     app.render();
+    app.confirmDelete();
     assert.equal(JSON.parse(storage.get(storageKey)).length, 1);
     app.select('กิจกรรมวันหยุด');
     app.find(n => n.type === 'Input' && n.props.id === 'item-text').onChange({ target: { value: 'กิจกรรมใหม่' } });
@@ -303,6 +370,7 @@ test('multiple item deletions undo in reverse order and are locked while spinnin
     for (const name of ['ข้าวมันไก่', 'ก๋วยเตี๋ยวเรือ']) {
         app.find(n => n.props?.['aria-label'] === `ลบตัวเลือก ${name}`).onClick();
         app.render();
+    app.confirmDelete();
     }
     app.wheel();
     app.spinButton().onClick();
